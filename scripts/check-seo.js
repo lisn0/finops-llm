@@ -175,6 +175,10 @@ for (const file of htmlFiles) {
     const name = (m.attrs.name || "").toLowerCase();
     if (name === "robots" || name === "googlebot") robots += " " + (m.attrs.content || "").toLowerCase();
   }
+  let description;
+  for (const m of elements(head, "meta")) {
+    if ((m.attrs.name || "").toLowerCase() === "description" && description === undefined) description = squash(m.attrs.content || "");
+  }
   let canonical;
   const hreflangs = [];
   for (const l of elements(head, "link")) {
@@ -187,6 +191,7 @@ for (const file of htmlFiles) {
     file, rel, path: p, lang: localeOfPath(p),
     htmlLang: htmlTag ? htmlTag.attrs.lang : undefined,
     title: titleMatch ? squash(decode(titleMatch[1])) : undefined,
+    description,
     noindex: /\bnoindex\b|\bnone\b/.test(robots),
     canonical, canonicalPath: canonical === undefined ? undefined : pathOf(canonical),
     hreflangs,
@@ -315,6 +320,25 @@ for (const pg of pages.values()) {
 }
 for (const [key, files] of byTitle) {
   if (files.length > 1) fail("title", files.sort().join(", "), `${files.length} indexable ${key.split("\n")[0]} pages share the <title> "${key.slice(key.indexOf("\n") + 1)}"`);
+}
+
+// ------------------------------ Guard 9: meta description length and duplicates
+// Google truncates snippets around 160 characters, and one description shared by
+// two pages tells a crawler nothing about either. Same scope as the title guard:
+// indexable pages only. Length is counted in characters (code points), so CJK and
+// Arabic text is held to the same limit as English.
+const MAX_DESCRIPTION = 160;
+const byDescription = new Map();
+for (const pg of pages.values()) {
+  if (!indexable(pg) || pg.path === "/404" || pg.description === undefined) continue;
+  const len = [...pg.description].length;
+  if (len > MAX_DESCRIPTION) fail("description", pg.rel, `meta description is ${len} characters (max ${MAX_DESCRIPTION}): "${pg.description}"`);
+  const key = pg.lang + "\n" + pg.description;
+  if (!byDescription.has(key)) byDescription.set(key, []);
+  byDescription.get(key).push(pg.rel);
+}
+for (const [key, files] of byDescription) {
+  if (files.length > 1) fail("description", files.sort().join(", "), `${files.length} indexable ${key.split("\n")[0]} pages share the meta description "${key.slice(key.indexOf("\n") + 1)}"`);
 }
 
 // ---------------------------------------------- Guard 3: lastmod and no file mtime
