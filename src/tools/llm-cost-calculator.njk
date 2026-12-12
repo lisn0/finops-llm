@@ -1,11 +1,11 @@
 ---json
 {
   "permalink": "tools/llm-cost-calculator.html",
-  "dateModified": "2026-09-23",
+  "dateModified": "2026-12-12",
   "lang": "en",
   "head": {
     "title": "LLM Cost Calculator · Compare Provider Pricing · FinOps LLM",
-    "description": "Compare LLM costs across providers for your exact workload. Input token usage and volume, get live cost estimates for GPT-6, Claude Opus 5.5 and more.",
+    "description": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate.",
     "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
     "canonical": "https://finopsllm.com/tools/llm-cost-calculator",
     "openGraph": [
@@ -23,7 +23,7 @@
       },
       {
         "property": "og:description",
-        "content": "Compare LLM costs across providers for your exact workload. Input token usage and volume, get live cost estimates for GPT-6, Claude Opus 5.5 and more."
+        "content": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate."
       },
       {
         "property": "og:image",
@@ -53,7 +53,7 @@
       },
       {
         "name": "twitter:description",
-        "content": "Compare LLM costs across providers for your exact workload. Input token usage and volume, get live cost estimates for GPT-6, Claude Opus 5.5 and more."
+        "content": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate."
       },
       {
         "name": "twitter:image",
@@ -78,7 +78,7 @@
 ---
 {% extends "shell.njk" %}{% block body %}<div class="eye">FREE TOOL</div>
 <h1 class="page-title">LLM Cost <em>Calculator.</em></h1>
-<p class="lede">Compare costs across providers for your exact workload. Input your token usage, see live estimates for every current OpenAI and Anthropic model, GPT-6 and Claude Opus 5.5 included.</p>
+<p class="lede">Compare estimated API costs for models in our pricing feed. Enter your billed tokens per request, daily request volume, and cache hit rate to compare like-for-like workloads.</p>
 
 <div class="tool-container">
   <div class="input-section">
@@ -341,11 +341,35 @@ function costOf(model, inputTokens, outputTokens, cacheHitRate) {
   return ((inputTokens - cacheHitTokens) * model.inputPrice + cacheHitTokens * model.cacheReadPrice + outputTokens * model.outputPrice) / 1000000;
 }
 
+function readWholeNumber(id, min, max = Number.MAX_SAFE_INTEGER) {
+  const raw = document.getElementById(id).value;
+  const value = Number(raw);
+  return raw.trim() !== '' && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : null;
+}
+
 function calculateCosts() {
-  const inputTokens = parseInt(document.getElementById('inputTokens').value) || 0;
-  const outputTokens = parseInt(document.getElementById('outputTokens').value) || 0;
-  const requestsPerDay = parseInt(document.getElementById('requestsPerDay').value) || 0;
-  const cacheHitRate = parseInt(document.getElementById('cacheHitRate').value) || 0;
+  const inputTokens = readWholeNumber('inputTokens', 0);
+  const outputTokens = readWholeNumber('outputTokens', 0);
+  const requestsPerDay = readWholeNumber('requestsPerDay', 1);
+  const cacheHitRate = readWholeNumber('cacheHitRate', 0, 100);
+  const tbody = document.getElementById('resultsBody');
+  const summary = document.getElementById('summary');
+  clearTimeout(summary._renderTimer);
+
+  const error = inputTokens === null || outputTokens === null || requestsPerDay === null || cacheHitRate === null
+    ? 'Enter whole numbers: non-negative token counts, at least one request per day, and a cache hit rate from 0 to 100%.'
+    : inputTokens === 0 && outputTokens === 0
+      ? 'Enter at least one input or output token per request to compare costs.'
+      : !MODELS.length
+        ? 'Model prices are unavailable, so costs cannot be compared right now.'
+        : null;
+  if (error) {
+    tbody.innerHTML = '';
+    summary._renderTimer = setTimeout(() => { summary.textContent = error; }, 500);
+    return;
+  }
   
   const results = MODELS.map(model => {
     const costPerRequest = costOf(model, inputTokens, outputTokens, cacheHitRate);
@@ -365,13 +389,10 @@ function calculateCosts() {
   // Sort by monthly cost
   results.sort((a, b) => a.monthlyCost - b.monthlyCost);
   
-  // Find cheapest
-  const cheapest = results[0]?.monthlyCost || 1;
-  
-  // Render table
-  const tbody = document.getElementById('resultsBody');
+  // A relative percentage is undefined when the least expensive option costs $0.
+  const cheapest = results[0].monthlyCost;
   tbody.innerHTML = results.map((r, i) => {
-    const vsCheapest = ((r.monthlyCost / cheapest - 1) * 100).toFixed(0);
+    const vsCheapest = cheapest > 0 ? ((r.monthlyCost / cheapest - 1) * 100).toFixed(0) : null;
     const isCheapest = i === 0;
     const isExpensive = i >= results.length - 3;
     
@@ -382,25 +403,24 @@ function calculateCosts() {
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
         <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}</td>
-        <td>${isCheapest ? '—' : `+${vsCheapest}%`}</td>
+        <td>${isCheapest || vsCheapest === null ? '—' : `+${vsCheapest}%`}</td>
       </tr>
     `;
   }).join('');
   
   // Render summary
-  const summary = document.getElementById('summary');
   const best = results[0];
   const worst = results[results.length - 1];
   const savings = worst.monthlyCost - best.monthlyCost;
   const cacheSaving = costOf(best, inputTokens, outputTokens, 0) * requestsPerDay * 30 - best.monthlyCost;
 
   // Summary is rewritten on every keystroke; debounce the write so the live region is not spammed.
-  clearTimeout(summary._renderTimer);
+  const relativeSpread = cheapest > 0 ? ` (${((worst.monthlyCost / cheapest - 1) * 100).toFixed(0)}% more expensive)` : '';
   summary._renderTimer = setTimeout(() => {
     summary.innerHTML = `
     <strong>Best option:</strong> ${best.name} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
     <strong>Worst option:</strong> ${worst.name} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
-    <strong>Spread:</strong> $${savings.toFixed(0)}/month (${((worst.monthlyCost / best.monthlyCost - 1) * 100).toFixed(0)}% more expensive).<br><br>
+    <strong>Spread:</strong> $${savings.toFixed(0)}/month${relativeSpread}.<br><br>
     <strong>With ${cacheHitRate}% caching:</strong> You save $${cacheSaving.toFixed(0)}/month vs no caching on the best model.
   `;
   }, 500);
