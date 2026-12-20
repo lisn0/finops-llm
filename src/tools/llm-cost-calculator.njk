@@ -135,6 +135,11 @@
     <div class="summary" id="summary" role="status">
       <!-- Populated by JS -->
     </div>
+    <div class="estimate-export">
+      <button id="exportEstimate" type="button" disabled aria-describedby="estimateExportHelp">Download estimate CSV</button>
+      <p id="estimateExportHelp">Includes the workload assumptions, model rates, and pricing date. The calculator does not upload the estimate.</p>
+    </div>
+    <p id="pricingWarning" class="pricing-warning" hidden></p>
   </div>
 </div>
 
@@ -153,7 +158,7 @@
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same live feed as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. New models appear automatically. Cache-read tokens are discounted where applicable. Actual costs vary based on retries, latency requirements, and volume discounts.</p>
+  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The calculator keeps its embedded snapshot unless a newer one is available. Cache-read tokens are discounted where applicable. Actual costs vary based on retries, latency requirements, and volume discounts.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -292,6 +297,12 @@
   color: #e6edf3;
 }
 
+.estimate-export { margin-top: 16px; }
+.estimate-export button { min-height: 44px; padding: 8px 14px; font: inherit; font-weight: 700; color: #fff; background: #1D4ED8; border: 1px solid #1D4ED8; border-radius: 6px; cursor: pointer; }
+.estimate-export button:disabled { background: #475569; border-color: #475569; cursor: default; }
+.estimate-export button:focus-visible { outline: 3px solid #1D4ED8; outline-offset: 3px; }
+.pricing-warning { padding: 10px 12px; color: #713F12; background: #FEF3C7; border: 1px solid #A16207; border-radius: 6px; }
+
 .methodology {
   margin-top: 60px;
   padding-top: 40px;
@@ -312,13 +323,70 @@
 // time, then replaced by /api/pricing if the Worker has a valid fresher copy.
 const PROVIDER_NAMES = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", deepseek: "DeepSeek" };
 let MODELS = [];
+let pricingDate = '';
+let pricingSource = 'embedded';
+let estimate = null;
+const exportButton = document.getElementById('exportEstimate');
+const pricingWarning = document.getElementById('pricingWarning');
 
-function loadPricing(data) {
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
+  const timestamp = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(timestamp) && timestamp <= Date.now() &&
+    new Date(timestamp).toISOString().slice(0, 10) === value ? value : '';
+}
+
+function pricingNeedsReview() {
+  return !pricingDate || Date.now() - Date.parse(pricingDate + 'T00:00:00Z') > 30 * 24 * 60 * 60 * 1000;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
+}
+
+function csvCell(value) {
+  let text = String(value);
+  // Treat any externally supplied labels as text in spreadsheet apps.
+  if (typeof value === 'string' && /^\s*[=+\-@]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+
+function estimateCsv(snapshot) {
+  const keys = [
+    'model', 'provider', 'pricing_date', 'pricing_source', 'pricing_age_status',
+    'input_tokens_per_request', 'output_tokens_per_request', 'requests_per_day', 'cache_read_pct',
+    'input_usd_per_million', 'output_usd_per_million', 'cache_read_usd_per_million',
+    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits'
+  ];
+  const rows = snapshot.results.map(r => [
+    r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
+    snapshot.inputTokens, snapshot.outputTokens, snapshot.requestsPerDay, snapshot.cacheHitRate,
+    r.inputPrice, r.outputPrice, r.cacheReadPrice, r.costPer1K, r.dailyCost, r.monthlyCost, 30,
+    'USD list-price estimate; excludes retries, volume discounts and batch pricing. Verify provider rates before budgeting.'
+  ]);
+  return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
+exportButton.addEventListener('click', () => {
+  if (!estimate || exportButton.disabled) return;
+  const href = URL.createObjectURL(new Blob([estimateCsv(estimate)], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = 'finops-llm-cost-estimate.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+});
+
+function loadPricing(data, source = 'embedded') {
+  if (!data || typeof data !== 'object') return false;
+  const date = validDate(data.updated);
+  // A live request must not silently replace the shown snapshot with an older one.
+  if (source === 'live' && (!date || (pricingDate && date <= pricingDate))) return false;
   const ok = v => typeof v === "number" && isFinite(v) && v >= 0;
   const models = [];
   Object.keys(PROVIDER_NAMES).forEach(key => {
     (Array.isArray(data[key]) ? data[key] : []).forEach(m => {
-      if (!m || !ok(m.input) || !ok(m.output)) return;
+      if (!m || typeof m.model !== "string" || !m.model.trim() || !ok(m.input) || !ok(m.output)) return;
       models.push({
         // OpenAI entries carry raw ids ("gpt-6-sol"); render them as "GPT-6 Sol".
         name: String(m.model).replace(/^gpt-([\d.]+)-?(.*)$/, (_, v, rest) =>
@@ -332,7 +400,13 @@ function loadPricing(data) {
   });
   if (!models.length) return false;
   MODELS = models;
-  if (data.updated) document.querySelectorAll("[data-live-updated]").forEach(el => { el.textContent = data.updated; });
+  pricingDate = date;
+  pricingSource = source;
+  document.querySelectorAll("[data-live-updated]").forEach(el => { el.textContent = pricingDate || 'unknown'; });
+  pricingWarning.hidden = !pricingNeedsReview();
+  pricingWarning.textContent = pricingDate
+    ? 'Pricing snapshot is over 30 days old. Check current provider rates before budgeting.'
+    : 'Pricing snapshot is undated. Check current provider rates before budgeting.';
   return true;
 }
 
@@ -357,6 +431,8 @@ function calculateCosts() {
   const tbody = document.getElementById('resultsBody');
   const summary = document.getElementById('summary');
   clearTimeout(summary._renderTimer);
+  estimate = null;
+  exportButton.disabled = true;
 
   const error = inputTokens === null || outputTokens === null || requestsPerDay === null || cacheHitRate === null
     ? 'Enter whole numbers: non-negative token counts, at least one request per day, and a cache hit rate from 0 to 100%.'
@@ -386,8 +462,17 @@ function calculateCosts() {
     };
   });
   
+  if (results.some(r => ![r.costPerRequest, r.costPer1K, r.dailyCost, r.monthlyCost].every(Number.isFinite))) {
+    tbody.innerHTML = '';
+    summary._renderTimer = setTimeout(() => { summary.textContent = 'This workload exceeds the calculation range.'; }, 500);
+    return;
+  }
+
   // Sort by monthly cost
   results.sort((a, b) => a.monthlyCost - b.monthlyCost);
+  estimate = { results, inputTokens, outputTokens, requestsPerDay, cacheHitRate, pricingDate, pricingSource,
+    pricingAgeStatus: pricingNeedsReview() ? (pricingDate ? 'over 30 days old' : 'undated') : 'within 30 days' };
+  exportButton.disabled = false;
   
   // A relative percentage is undefined when the least expensive option costs $0.
   const cheapest = results[0].monthlyCost;
@@ -398,7 +483,7 @@ function calculateCosts() {
     
     return `
       <tr>
-        <td><strong>${r.name}</strong></td>
+        <td><strong>${escapeHtml(r.name)}</strong></td>
         <td>${r.provider}</td>
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
@@ -418,10 +503,10 @@ function calculateCosts() {
   const relativeSpread = cheapest > 0 ? ` (${((worst.monthlyCost / cheapest - 1) * 100).toFixed(0)}% more expensive)` : '';
   summary._renderTimer = setTimeout(() => {
     summary.innerHTML = `
-    <strong>Best option:</strong> ${best.name} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
-    <strong>Worst option:</strong> ${worst.name} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
+    <strong>Lowest estimated cost:</strong> ${escapeHtml(best.name)} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
+    <strong>Highest estimated cost:</strong> ${escapeHtml(worst.name)} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
     <strong>Spread:</strong> $${savings.toFixed(0)}/month${relativeSpread}.<br><br>
-    <strong>With ${cacheHitRate}% caching:</strong> You save $${cacheSaving.toFixed(0)}/month vs no caching on the best model.
+    <strong>With ${cacheHitRate}% caching:</strong> You save $${cacheSaving.toFixed(0)}/month vs no caching on the lowest-cost model.
   `;
   }, 500);
 }
@@ -435,13 +520,13 @@ loadPricing({{ pricing | dump | safe }});
 calculateCosts();
 fetch('/api/pricing')
   .then(r => r.ok ? r.json() : null)
-  .then(data => { if (data && loadPricing(data)) calculateCosts(); })
+  .then(data => { if (data && loadPricing(data, 'live')) calculateCosts(); })
   .catch(() => { /* keep the build-time prices */ });
 </script>
 
 <h2>Related</h2>
 <ul>
-  <li><a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a> — daily updated prices</li>
+  <li><a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a> — see the published pricing snapshot</li>
   <li><a href="/research/how-much-does-gpt5-cost">How much does GPT-5 cost?</a> — pricing analysis</li>
   <li><a href="/research/model-routing">Model routing</a> — when to use which model</li>
   <li><a href="/research/prompt-caching-economics">Prompt caching economics</a> — calculate caching ROI</li>

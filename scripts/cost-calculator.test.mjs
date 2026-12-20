@@ -7,6 +7,7 @@ const template = readFileSync(new URL('../src/tools/llm-cost-calculator.njk', im
 const script = template.match(/<script>\s*\/\/ Same source[\s\S]*?<\/script>/)?.[0].replace(/^<script>|<\/script>$/g, '');
 assert.ok(script, 'calculator JavaScript found');
 const prices = {
+  updated: '2026-09-23',
   openai: [{ model: 'gpt-test', input: 2, output: 4, cacheRead: 1 }],
   anthropic: [{ model: 'claude-test', input: 4, output: 8, cacheRead: 2 }],
 };
@@ -14,25 +15,42 @@ const prices = {
 function mount(pricing = prices) {
   const elements = Object.fromEntries(Object.entries({
     inputTokens: '1000000', outputTokens: '0', requestsPerDay: '1', cacheHitRate: '0',
-    resultsBody: '', summary: '',
+    resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '',
   }).map(([id, value]) => [id, { value, innerHTML: '', textContent: '' }]));
+  const downloads = [], revoked = [];
+  let blob;
+  elements.exportEstimate.addEventListener = (name, fn) => { elements.exportEstimate[name] = fn; };
   let timer = 0;
   const timers = new Map();
   const context = {
     document: {
       getElementById: id => elements[id],
+      createElement(tag) {
+        assert.equal(tag, 'a');
+        return { click() { downloads.push({ filename: this.download, blob }); } };
+      },
       querySelectorAll: selector => selector === 'input'
         ? ['inputTokens', 'outputTokens', 'requestsPerDay', 'cacheHitRate'].map(id => ({
           addEventListener: (event, fn) => { elements[id][event] = fn; },
         })) : [],
     },
     fetch: async () => ({ ok: false }),
+    Blob,
+    URL: {
+      createObjectURL(value) { blob = value; return 'blob:local-export'; },
+      revokeObjectURL(value) { revoked.push(value); },
+    },
+    Date: class extends Date { static now() { return Date.parse('2026-12-20T00:00:00Z'); } },
     setTimeout: fn => { timers.set(++timer, fn); return timer; },
     clearTimeout: id => { timers.delete(id); },
   };
   runInNewContext(script.replace('{{ pricing | dump | safe }}', JSON.stringify(pricing)), context);
   return {
-    elements,
+    elements, downloads, revoked,
+    replacePricing(prices) {
+      context.replacement = prices;
+      return runInNewContext("if (loadPricing(replacement, 'live')) { calculateCosts(); true; } else { false; }", context);
+    },
     input(values) {
       for (const [id, value] of Object.entries(values)) {
         elements[id].value = String(value);
@@ -88,4 +106,45 @@ test('missing pricing produces a status message instead of crashing', () => {
   calculator.flush();
   assert.equal(calculator.elements.resultsBody.innerHTML, '');
   assert.match(calculator.elements.summary.textContent, /prices are unavailable/);
+});
+
+test('CSV captures the exact inputs, rates, pricing date, and results; errors disable download', async () => {
+  const c = mount();
+  assert.match(c.elements.pricingWarning.textContent, /over 30 days old/);
+  assert.equal(c.elements.pricingWarning.hidden, false);
+  c.input({ cacheHitRate: 100 });
+  c.elements.exportEstimate.click();
+  const [file] = c.downloads;
+  assert.equal(file.filename, 'finops-llm-cost-estimate.csv');
+  const csv = await file.blob.text();
+  assert.match(csv, /"monthly_usd","days_per_month","estimate_limits"/);
+  assert.match(csv, /"gpt-test","OpenAI","2026-09-23","embedded","over 30 days old","1000000","0","1","100","2","4","1","1000","1","30","30"/);
+  assert.match(csv, /Verify provider rates before budgeting/);
+  c.flush();
+  assert.deepEqual(c.revoked, ['blob:local-export']);
+  c.input({ inputTokens: '' });
+  assert.equal(c.elements.exportEstimate.disabled, true);
+  c.elements.exportEstimate.click();
+  assert.equal(c.downloads.length, 1);
+});
+
+test('older, equal or invalid pricing dates cannot replace the snapshot', async () => {
+  const c = mount();
+  for (const updated of ['2026-09-22', '2026-09-23', '2026-11-31', '2026-12-21', undefined]) {
+    assert.equal(c.replacePricing({ ...prices, updated }), false);
+  }
+  assert.equal(c.replacePricing({ ...prices, updated: '2026-12-17' }), true);
+  assert.equal(c.elements.pricingWarning.hidden, true);
+  c.elements.exportEstimate.click();
+  assert.match(await c.downloads[0].blob.text(), /"2026-12-17","live","within 30 days"/);
+  c.flush();
+  assert.match(c.elements.summary.innerHTML, /Lowest estimated cost/);
+  assert.doesNotMatch(c.elements.summary.innerHTML, /Best option/);
+});
+
+test('calculator safely labels model names containing ordinary punctuation in HTML and CSV', async () => {
+  const c = mount({ ...prices, openai: [{ model: 'Model "Alpha & Beta"', input: 2, output: 4 }] });
+  assert.match(c.elements.resultsBody.innerHTML, /Model &quot;Alpha &amp; Beta&quot;/);
+  c.elements.exportEstimate.click();
+  assert.match(await c.downloads[0].blob.text(), /"Model ""Alpha & Beta"""/);
 });
