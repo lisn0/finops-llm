@@ -584,22 +584,38 @@ const PRICE_DRIFT_MAX = 3;
  * fails or reshapes falls back to its baseline block and the rest still update.
  */
 async function servePricing() {
-	const payload = { ...PRICING_BASELINE };
+	const providerStatus = Object.fromEntries(PRICING_SOURCES.map(src => [src.key, {
+		source: 'baseline',
+		sourceUrl: src.url,
+		reason: 'upstream_unreachable',
+	}]));
+	const payload = { ...PRICING_BASELINE, providerStatus };
 	await Promise.all(
 		PRICING_SOURCES.map(async (src) => {
+			const status = providerStatus[src.key];
 			try {
 				const res = await fetch(src.url, {
 					headers: { 'User-Agent': 'finopsllm-pricing-bot' },
 					cf: { cacheTtl: 21600, cacheEverything: true },
 				});
-				if (!res.ok) return;
+				if (!res.ok) {
+					status.reason = 'upstream_http';
+					return;
+				}
 				const parsed = parseProvider(await res.text(), src);
-				if (validateProvider(parsed, src)) payload[src.key] = parsed;
+				if (!validateProvider(parsed, src)) {
+					status.reason = 'validation_rejected';
+					return;
+				}
+				payload[src.key] = parsed;
+				status.source = 'provider_table';
+				delete status.reason;
 			} catch {
-				// Upstream unreachable — the baseline block is still a correct answer.
+				// Leave the dated baseline in place, not an unverified replacement.
 			}
 		})
 	);
+
 	return new Response(JSON.stringify(payload), {
 		headers: {
 			'Content-Type': 'application/json; charset=utf-8',

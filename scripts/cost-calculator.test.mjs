@@ -15,7 +15,7 @@ const prices = {
 function mount(pricing = prices) {
   const elements = Object.fromEntries(Object.entries({
     inputTokens: '1000000', outputTokens: '0', requestsPerDay: '1', cacheHitRate: '0',
-    resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '',
+    resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '', pricingCoverage: '',
   }).map(([id, value]) => [id, { value, innerHTML: '', textContent: '' }]));
   const downloads = [], revoked = [];
   let blob;
@@ -150,4 +150,20 @@ test('calculator safely labels model names containing ordinary punctuation in HT
   assert.match(c.elements.resultsBody.innerHTML, /Model &quot;Alpha &amp; Beta&quot;/);
   c.elements.exportEstimate.click();
   assert.match(await c.downloads[0].blob.text(), /"Model ""Alpha & Beta"""/);
+});
+
+test('calculator and CSV keep independently sourced rates labeled in a mixed response', async () => {
+  const c = mount();
+  assert.match(c.elements.pricingCoverage.textContent, /Embedded snapshot/);
+  assert.equal(c.replacePricing({
+    ...prices,
+    providerStatus: { openai: { source: 'provider_table' }, anthropic: { source: 'baseline' } },
+  }), true);
+  assert.match(c.elements.pricingCoverage.textContent, /Provider table: OpenAI/);
+  assert.match(c.elements.pricingCoverage.textContent, /Baseline fallback: Anthropic/);
+  c.elements.exportEstimate.click();
+  const csv = await c.downloads[0].blob.text();
+  assert.match(csv, /"provider_rate_source"/);
+  assert.match(csv, /"OpenAI"[^\r\n]+"provider table"/);
+  assert.match(csv, /"Anthropic"[^\r\n]+"baseline fallback"/);
 });

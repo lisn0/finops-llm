@@ -91,6 +91,39 @@ assert.equal((await get('/api/releases')).status, 503, 'small feed must be rejec
 globalThis.fetch = async () => ({ ok: true, text: async () => 'irrelevant' });
 const pricing = await get('/api/pricing');
 assert.equal(pricing.status, 200, '/api/pricing must keep working');
-assert.ok((await pricing.json()).openai, 'pricing payload must keep its shape');
+const allBaseline = await pricing.json();
+assert.ok(allBaseline.openai, 'pricing payload must keep its shape');
 
 console.log('ok - 9 assertions on /api/releases');
+
+// Pricing verification is per provider; the old top-level date is the baseline date.
+const providers = ['anthropic', 'openai', 'google', 'xai', 'deepseek'];
+assert.equal(allBaseline.updated, '2026-09-23');
+assert.deepEqual(Object.keys(allBaseline.providerStatus).sort(), [...providers].sort());
+for (const provider of providers) {
+  assert.equal(allBaseline.providerStatus[provider].source, 'baseline');
+  assert.equal(allBaseline.providerStatus[provider].reason, 'validation_rejected');
+  assert.ok(allBaseline.providerStatus[provider].sourceUrl.startsWith('https://'));
+}
+const rows = [
+  ['gpt-6-sol', '$2', '$0.2', '$2.5', '$10'],
+  ['gpt-6-luna', '$0.1', '$0.01', '$0.125', '$0.5'],
+];
+const validOpenAI = rows.map(row => '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join('');
+globalThis.fetch = async (url) => {
+  const host = new URL(url).hostname;
+  if (host === 'developers.openai.com') return { ok: true, text: async () => validOpenAI };
+  if (host === 'docs.x.ai') return { ok: false };
+  if (host === 'api-docs.deepseek.com') throw new Error('offline test');
+  return { ok: true, text: async () => '<p>Table layout changed</p>' };
+};
+const mixed = await (await get('/api/pricing')).json();
+assert.equal(mixed.updated, allBaseline.updated, 'A successful parse does not change the baseline date');
+assert.equal(mixed.providerStatus.openai.source, 'provider_table');
+assert.equal(mixed.providerStatus.openai.reason, undefined);
+assert.equal(mixed.openai.length, 2);
+assert.equal(mixed.providerStatus.xai.reason, 'upstream_http');
+assert.equal(mixed.providerStatus.deepseek.reason, 'upstream_unreachable');
+assert.equal(mixed.providerStatus.google.reason, 'validation_rejected');
+assert.deepEqual(mixed.google, allBaseline.google);
+console.log('ok - per-provider pricing origin and fallback reasons');
