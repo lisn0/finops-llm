@@ -53,7 +53,7 @@
 <p><strong>The short version:</strong> free audit, then a flat 20% of verified monthly savings, measured against a baseline locked before anything changes. No down payment, no minimum spend or engagement. No savings, no fee. Thirty days notice. <a href="/book">Book the audit</a>.</p>
 
 <h2>The audit is free and it is a real deliverable</h2>
-<p>The first stage costs nothing and ends with a written document: spend broken down by model, workload and team, the drivers behind it, and a ranked savings list with an effort cost against each item. About a week from the point read-only exports are available.</p>
+<p>The first stage costs nothing and ends with a written document: spend broken down by model where the usage export supports it, by workload or team where ownership is known, and the drivers behind it, and a ranked savings list with an effort cost against each item. About a week from the point read-only exports are available.</p>
 <p>You can take that document and implement all of it in-house. Plenty of platform teams do, and that is a legitimate outcome rather than a failed sales cycle. The audit is free because a proposal written without seeing the invoice is guesswork, and because a team that reads its own numbers and decides it does not need help was never going to be a good engagement.</p>
 
 <h2>Then a flat 20% of verified savings</h2>
@@ -68,6 +68,33 @@
 <li><strong>Provider price cuts are excluded.</strong> A list-price drop lowers your bill without raising our fee.</li>
 <li><strong>Reconciliation runs against the invoice</strong> each period and the statement shows the arithmetic. A line you dispute comes out until it is resolved.</li>
 </ul>
+
+<section id="audit-example" aria-labelledby="audit-example-title">
+<h2 id="audit-example-title">A sample audit and savings statement</h2>
+<p><strong>Fictional example.</strong> These numbers illustrate the process. They are not customer results, typical savings, or a quote.</p>
+
+<h3>1. What the free readout would say</h3>
+<p>Imagine a team processing support requests. Its baseline invoice is <strong>{{ auditExample.baseline.invoice }}</strong> for <strong>{{ auditExample.baseline.requests }} completed requests</strong>. The billing export identifies model usage, but some rows have no reliable owner tags. Those costs stay unattributed by team.</p>
+<ol>
+  <li><strong>First: test reuse of repeated context.</strong> Start with an endpoint that repeats the same prefix. Check cache hits, response quality and latency; small configuration change if supported.</li>
+  <li><strong>Next: test a lower-cost model on routine requests.</strong> Requires a quality comparison on representative outcomes before changing routing; more effort than a configuration tweak.</li>
+  <li><strong>Separately: improve owner tags.</strong> This improves attribution, not the bill by itself. It is not a savings line.</li>
+</ol>
+<p>The audit and its readout are free, even if the team implements nothing. The calculation below is a separate example for a later period <em>if</em> the team hires FinOps LLM to implement changes.</p>
+
+<h3>2. What a later fee statement would show</h3>
+<p>In the next period the same kind of work drops to {{ auditExample.optimized.requests }} completed requests, the provider cuts prices by 10%, and the example optimization passes its agreed quality checks.</p>
+<dl>
+  <dt><strong>Locked invoice at the original volume</strong></dt><dd>{{ auditExample.baseline.invoice }}</dd>
+  <dt><strong>Baseline at the new volume</strong></dt><dd>{{ auditExample.optimized.atBaselinePrices }} at the old prices. The {{ auditExample.optimized.volumeEffect }} volume effect is excluded.</dd>
+  <dt><strong>Comparable cost at the provider’s new prices</strong></dt><dd>{{ auditExample.optimized.atCurrentPrices }} without the optimization. The {{ auditExample.optimized.providerPriceEffect }} price-cut effect is excluded.</dd>
+  <dt><strong>Actual invoice after optimization</strong></dt><dd>{{ auditExample.optimized.invoice }}</dd>
+  <dt><strong>Verified savings attributable to the optimization</strong></dt><dd>{{ auditExample.optimized.eligible }}, not the whole {{ auditExample.optimized.invoiceDrop }} invoice drop.</dd>
+  <dt><strong>20% fee and savings you keep</strong></dt><dd>{{ auditExample.optimized.fee }} fee; {{ auditExample.optimized.retained }} of the verified savings stays with the customer, in addition to the volume and price effects.</dd>
+</dl>
+<p><strong>What if only volume and provider prices changed?</strong> The bill would still fall by {{ auditExample.externalOnly.invoiceDrop }}, to {{ auditExample.externalOnly.invoice }}. Verified optimization savings and the fee would both be {{ auditExample.externalOnly.fee }}.</p>
+<p><a href="/book">Book a free audit</a> to learn what your own exports can show.</p>
+</section>
 
 <h2>What is deliberately not priced separately</h2>
 <p>Charging for these individually would create incentives we do not want, so they are included.</p>
