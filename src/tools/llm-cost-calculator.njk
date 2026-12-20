@@ -158,7 +158,7 @@
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The calculator keeps its embedded snapshot unless a newer one is available. Cache-read tokens are discounted where applicable. Actual costs vary based on retries, latency requirements, and volume discounts.</p>
+  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the snapshot date. Verify provider rates before budgeting. Cache-read tokens are discounted where applicable. Actual costs vary based on retries, latency requirements, and volume discounts.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -353,7 +353,7 @@ function csvCell(value) {
 
 function estimateCsv(snapshot) {
   const keys = [
-    'model', 'provider', 'pricing_date', 'pricing_source', 'pricing_age_status',
+    'model', 'provider', 'pricing_snapshot_date', 'pricing_source', 'pricing_age_status',
     'input_tokens_per_request', 'output_tokens_per_request', 'requests_per_day', 'cache_read_pct',
     'input_usd_per_million', 'output_usd_per_million', 'cache_read_usd_per_million',
     'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits'
@@ -381,7 +381,8 @@ function loadPricing(data, source = 'embedded') {
   if (!data || typeof data !== 'object') return false;
   const date = validDate(data.updated);
   // A live request must not silently replace the shown snapshot with an older one.
-  if (source === 'live' && (!date || (pricingDate && date <= pricingDate))) return false;
+  // The Worker can update individual rates without changing the baseline date.
+  if (source === 'live' && (!date || (pricingDate && date < pricingDate))) return false;
   const ok = v => typeof v === "number" && isFinite(v) && v >= 0;
   const models = [];
   Object.keys(PROVIDER_NAMES).forEach(key => {
@@ -405,7 +406,7 @@ function loadPricing(data, source = 'embedded') {
   document.querySelectorAll("[data-live-updated]").forEach(el => { el.textContent = pricingDate || 'unknown'; });
   pricingWarning.hidden = !pricingNeedsReview();
   pricingWarning.textContent = pricingDate
-    ? 'Pricing snapshot is over 30 days old. Check current provider rates before budgeting.'
+    ? 'The published snapshot date is over 30 days old. Check current provider rates before budgeting.'
     : 'Pricing snapshot is undated. Check current provider rates before budgeting.';
   return true;
 }

@@ -128,11 +128,14 @@ test('CSV captures the exact inputs, rates, pricing date, and results; errors di
   assert.equal(c.downloads.length, 1);
 });
 
-test('older, equal or invalid pricing dates cannot replace the snapshot', async () => {
+test('older or invalid pricing dates cannot replace the snapshot; same-date live rates still work', async () => {
   const c = mount();
-  for (const updated of ['2026-09-22', '2026-09-23', '2026-11-31', '2026-12-21', undefined]) {
+  for (const updated of ['2026-09-22', '2026-11-31', '2026-12-21', undefined]) {
     assert.equal(c.replacePricing({ ...prices, updated }), false);
   }
+  assert.equal(c.replacePricing({ ...prices, openai: [{ model: 'gpt-test', input: 3, output: 4 }] }), true);
+  assert.match(c.elements.resultsBody.innerHTML, /\$90/);
+  assert.equal(c.elements.pricingWarning.hidden, false);
   assert.equal(c.replacePricing({ ...prices, updated: '2026-12-17' }), true);
   assert.equal(c.elements.pricingWarning.hidden, true);
   c.elements.exportEstimate.click();
