@@ -140,6 +140,7 @@
       <p id="estimateExportHelp">Includes the workload assumptions, model rates, and pricing date. The calculator does not upload the estimate.</p>
     </div>
     <p id="pricingWarning" class="pricing-warning" hidden></p>
+    <p id="pricingCoverage">Rates shown from the embedded snapshot until provider data loads.</p>
   </div>
 </div>
 
@@ -328,6 +329,7 @@ let pricingSource = 'embedded';
 let estimate = null;
 const exportButton = document.getElementById('exportEstimate');
 const pricingWarning = document.getElementById('pricingWarning');
+const pricingCoverage = document.getElementById('pricingCoverage');
 
 function validDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return '';
@@ -356,13 +358,13 @@ function estimateCsv(snapshot) {
     'model', 'provider', 'pricing_snapshot_date', 'pricing_source', 'pricing_age_status',
     'input_tokens_per_request', 'output_tokens_per_request', 'requests_per_day', 'cache_read_pct',
     'input_usd_per_million', 'output_usd_per_million', 'cache_read_usd_per_million',
-    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits'
+    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
     snapshot.inputTokens, snapshot.outputTokens, snapshot.requestsPerDay, snapshot.cacheHitRate,
     r.inputPrice, r.outputPrice, r.cacheReadPrice, r.costPer1K, r.dailyCost, r.monthlyCost, 30,
-    'USD list-price estimate; excludes retries, volume discounts and batch pricing. Verify provider rates before budgeting.'
+    'USD list-price estimate; excludes retries, volume discounts and batch pricing. Verify provider rates before budgeting.', r.rateSource
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -388,11 +390,16 @@ function loadPricing(data, source = 'embedded') {
   Object.keys(PROVIDER_NAMES).forEach(key => {
     (Array.isArray(data[key]) ? data[key] : []).forEach(m => {
       if (!m || typeof m.model !== "string" || !m.model.trim() || !ok(m.input) || !ok(m.output)) return;
+      const status = data.providerStatus?.[key]?.source;
+      const rateSource = source === 'embedded' ? 'embedded snapshot'
+        : status === 'baseline' ? 'baseline fallback'
+          : status === 'provider_table' ? 'provider table' : 'unknown';
       models.push({
         // OpenAI entries carry raw ids ("gpt-6-sol"); render them as "GPT-6 Sol".
         name: String(m.model).replace(/^gpt-([\d.]+)-?(.*)$/, (_, v, rest) =>
           "GPT-" + v + rest.split("-").map(w => w ? " " + w[0].toUpperCase() + w.slice(1) : "").join("")),
         provider: PROVIDER_NAMES[key],
+        rateSource,
         inputPrice: m.input,
         outputPrice: m.output,
         cacheReadPrice: ok(m.cacheRead) ? m.cacheRead : m.input,
@@ -404,6 +411,17 @@ function loadPricing(data, source = 'embedded') {
   pricingDate = date;
   pricingSource = source;
   document.querySelectorAll("[data-live-updated]").forEach(el => { el.textContent = pricingDate || 'unknown'; });
+  const coverage = [...new Map(models.map(m => [m.provider, m.rateSource]))];
+  const groups = [
+    ['provider table', 'Provider table'],
+    ['baseline fallback', 'Baseline fallback'],
+    ['embedded snapshot', 'Embedded snapshot'],
+    ['unknown', 'Source unreported'],
+  ].map(([value, label]) => {
+    const names = coverage.filter(([, rateSource]) => rateSource === value).map(([name]) => name);
+    return names.length ? label + ': ' + names.join(', ') : '';
+  }).filter(Boolean);
+  pricingCoverage.textContent = groups.join(' · ') + '.';
   pricingWarning.hidden = !pricingNeedsReview();
   pricingWarning.textContent = pricingDate
     ? 'The published snapshot date is over 30 days old. Check current provider rates before budgeting.'
