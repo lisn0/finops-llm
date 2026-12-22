@@ -1,0 +1,56 @@
+{
+  "slug": "research/claude-sonnet-5-6-pricing",
+  "tags": [
+    "pricing",
+    "anthropic",
+    "llm-costs",
+    "agent-economics"
+  ],
+  "datePublished": "2026-12-22",
+  "dateModified": "2026-12-22",
+  "image": "https://finopsllm.com/og.png",
+  "languages": {
+    "en": {
+      "title": "Claude Sonnet 5.6 Pricing: API Costs and Migration",
+      "titleCore": "Claude Sonnet 5.6 pricing, thinking and migration",
+      "description": "Sonnet 5.6 API pricing is $2 input and $10 output per million tokens. Model the cost of always-on thinking before migrating high-volume workloads.",
+      "body": "<p>Claude Sonnet 5.6 costs <strong>$2 per million input tokens and $10 per million output tokens</strong> on the standard Claude API. The December 21, 2026 release keeps the Sonnet 5.5 headline rate. The budget risk for existing integrations is that thinking cannot be disabled: a small visible response is not necessarily a small billed response.</p><p>Checked December 22, 2026 using the <a href=\"https://platform.claude.com/docs/en/models/sonnet-5-6/overview\">Sonnet 5.6 model specification</a> and <a href=\"https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide\">official migration guide</a>. The Claude API model ID is <code>claude-sonnet-5-6</code>. It offers a context window of 1M tokens and a maximum output limit of 128K; actual usage, not the configured maximum, determines the token charge.</p><h2>Sonnet 5.6 price per million tokens</h2><table><thead><tr><th>Billable category</th><th>USD per 1M tokens</th></tr></thead><tbody><tr><td>Uncached input</td><td>$2.00</td></tr><tr><td>Output (including thinking)</td><td>$10.00</td></tr><tr><td>5-minute cache creation</td><td>$2.50</td></tr><tr><td>1-hour cache creation</td><td>$4.00</td></tr><tr><td>Cache reads</td><td>$0.10</td></tr><tr><td>Batch uncached input / output</td><td>$1.00 / $5.00</td></tr></tbody></table><p>The <a href=\"https://platform.claude.com/docs/en/about-claude/pricing\">Claude Platform price list</a> describes the asynchronous Batch discount. Subscription access and third-party cloud deployments are separate products; use their own billing and availability rules.</p><h2>Cost forecast for a high-volume API migration</h2><p>Consider a service that processes 100,000 requests per month. Each has 1,500 uncached input tokens and 400 billed output tokens before the migration. On Sonnet rates, the old model-token baseline is $700 per month. If the new workload returns the same short reply but bills more output because of reasoning, the result can change significantly.</p><table><thead><tr><th>Hypothetical case</th><th>Total output per request</th><th>Monthly model cost</th></tr></thead><tbody><tr><td>Old baseline or unchanged new usage</td><td>400</td><td>$700</td></tr><tr><td>New usage: 400 extra billed output tokens</td><td>800</td><td>$1,100</td></tr><tr><td>New usage: 800 extra billed output tokens</td><td>1,200</td><td>$1,500</td></tr></tbody></table><p>Each row uses 150M input tokens ($300); the remaining cost is the billed output count multiplied by $10 per million. These are illustrative scenarios, not observed performance or a claim that the model always generates extra thinking. The new model could also need fewer calls or reduce rework. Capture provider usage before and after the migration, rather than estimating from response text.</p><h2>Replacing the model ID alone is not a migration plan</h2><p>Sonnet 5.6 no longer accepts requests to turn thinking off or to configure the older fixed thinking budget. The model uses adaptive reasoning and exposes effort as a control. Anthropic recommends starting at low effort when migrating workloads that did not use thinking before. A raised <code>max_tokens</code> may be needed because thinking and the answer share that limit. A limit is a ceiling, not prepaid tokens.</p><ol><li>Inventory callers with disabled or fixed-budget thinking, including gateways that inject these settings. Test the request against the new model configuration in a controlled environment.</li><li>Compare low and medium effort on the same anonymized request set. Classify answer quality and schema validity against a fixed rubric.</li><li>Measure actual billed output, cache usage, completion and stop reasons. Treat truncation or invalid responses as failures rather than cheap outputs.</li><li>Set a task-level cap on retries and record spend including failed attempts. Avoid retrying non-retryable configuration errors.</li><li>Use an explicit rollout budget, then increase traffic only if cost per accepted output and latency remain within the service target. Keep a rollback configuration.</li></ol><p>The <a href=\"https://platform.claude.com/docs/en/build-with-claude/effort\">effort documentation</a> explains supported settings; do not treat an effort name as a fixed number of reasoning tokens across model versions.</p><h2>Batch and cache are different levers</h2><p>Deferred document classification and report extraction may be eligible for Batch API pricing. Interactive support calls cannot necessarily wait for an asynchronous result. Caching is most attractive for recurring instructions or repeated document prefixes that actually produce cache hits. Unique documents and frequently changing tool definitions can reduce the benefit. The right comparison is the same accepted work at the same service level.</p><p>See <a href=\"/research/claude-opus-5-6-vs-sonnet-5-6\">our Opus vs Sonnet 5.6 break-even model</a> for when to escalate a request rather than placing an entire workload on Opus. The numbers above are USD list-price calculations without taxes, external services or routing infrastructure.</p>",
+      "faq": [
+        {
+          "question": "What are Sonnet 5.6 API prices?",
+          "answer": "Standard Claude API prices are $2 input and $10 output per million tokens; cache reads are $0.10 per million."
+        },
+        {
+          "question": "Does Sonnet 5.6 have the same prices as Sonnet 5.5?",
+          "answer": "Yes for standard input and output. Total spend can change with reasoning, retries and token usage."
+        },
+        {
+          "question": "Can I turn off thinking in Sonnet 5.6?",
+          "answer": "No. Use adaptive thinking and an appropriate effort setting; disabled thinking requests are rejected."
+        },
+        {
+          "question": "Is the maximum output length the amount billed?",
+          "answer": "No. Pay for actual billed output including thinking. The configured output limit caps what may be generated."
+        }
+      ],
+      "related": [
+        {
+          "slug": "/research/sonnet-5-5-pricing-agent-cost-model",
+          "label": "Sonnet 5.5 cost model"
+        },
+        {
+          "slug": "/research/claude-opus-5-6-pricing",
+          "label": "Opus 5.6 pricing"
+        },
+        {
+          "slug": "/research/claude-opus-5-6-vs-sonnet-5-6",
+          "label": "Opus vs Sonnet 5.6 routing"
+        },
+        {
+          "slug": "/research/reasoning-model-cost-guide",
+          "label": "Reasoning model cost guide"
+        }
+      ]
+    }
+  }
+}

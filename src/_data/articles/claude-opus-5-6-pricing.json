@@ -1,0 +1,60 @@
+{
+  "slug": "research/claude-opus-5-6-pricing",
+  "tags": [
+    "pricing",
+    "llm-costs",
+    "anthropic",
+    "prompt-caching"
+  ],
+  "datePublished": "2026-12-22",
+  "dateModified": "2026-12-22",
+  "image": "https://finopsllm.com/og.png",
+  "languages": {
+    "en": {
+      "title": "Claude Opus 5.6 Pricing: API Cost and Cache Rates",
+      "titleCore": "Claude Opus 5.6 pricing and agent cost",
+      "description": "Claude Opus 5.6 costs $4 input and $20 output per million tokens. See cache rates, Batch pricing, and worked examples for long coding agents.",
+      "body": "<p>Claude Opus 5.6 costs <strong>$4 per million input tokens and $20 per million output tokens</strong> on the standard Claude API, unchanged from Opus 5.5. Cache reads cost $0.20 per million tokens. The December 21, 2026 launch changes the capabilities, not the headline rate; long-running tool loops can still change the bill.</p><p>Rates checked December 22, 2026 against the <a href=\"https://platform.claude.com/docs/en/models/opus-5-6/overview\">official Opus 5.6 specification</a> and <a href=\"https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6\">launch announcement</a>. API model ID: <code>claude-opus-5-6</code>. These are USD list prices, not Claude subscription allowances or negotiated cloud rates.</p><h2>Opus 5.6 price per million tokens</h2><table><thead><tr><th>Billable category</th><th>USD per 1M tokens</th></tr></thead><tbody><tr><td>Uncached input</td><td>$4.00</td></tr><tr><td>Output (including thinking)</td><td>$20.00</td></tr><tr><td>5-minute cache creation</td><td>$5.00</td></tr><tr><td>1-hour cache creation</td><td>$8.00</td></tr><tr><td>Cache reads</td><td>$0.20</td></tr><tr><td>Batch uncached input / output</td><td>$2.00 / $10.00</td></tr></tbody></table><p>The <a href=\"https://platform.claude.com/docs/en/about-claude/pricing\">official price list</a> separates asynchronous Batch pricing from standard requests. The 1M-token context window is a capacity, not a flat fee. Price the tokens actually recorded, including prior context when it is sent again. Fast mode has separate pricing and availability; do not assume the standard API rate applies to every deployment.</p><h2>A cost model for repository-scale coding</h2><p>An agent reading a large repository may reuse a long shared prefix while adding a small new instruction, tool result and generated answer. In a hypothetical single request with 2,000 uncached input tokens, 10,000 five-minute cache-write tokens, 100,000 cache-read tokens and 4,000 billed output tokens:</p><table><thead><tr><th>Usage bucket</th><th>Calculation</th><th>Cost</th></tr></thead><tbody><tr><td>Uncached input</td><td>2,000 × $4 / 1M</td><td>$0.008</td></tr><tr><td>Cache write</td><td>10,000 × $5 / 1M</td><td>$0.050</td></tr><tr><td>Cache read</td><td>100,000 × $0.20 / 1M</td><td>$0.020</td></tr><tr><td>Output</td><td>4,000 × $20 / 1M</td><td>$0.080</td></tr><tr><td>Total</td><td></td><td>$0.158</td></tr></tbody></table><p>Ten thousand such requests would cost $1,580 in model tokens. If every input token in the example were instead uncached, the same 112,000 input and 4,000 output would cost $0.528 per request, or $5,280 per 10,000. These are arithmetic scenarios, not measured cache hit rates or a guarantee of savings. A job involving several calls must sum all of them. Use the actual usage buckets; do not charge cache-read tokens a second time as uncached input.</p><h2>What changed from Opus 5.5?</h2><p>The standard input, output and cache rates remain the same. However, the model's decisions about reasoning, tool steps and response length can alter usage. If that same cached request bills 8,000 output tokens instead of 4,000, it costs $0.238, about 51% more. A migration forecast should compare accepted tasks, not merely identical text or identical maximum token limits.</p><p>Both new 5.6 models use adaptive thinking. Requests disabling thinking are no longer supported. Review the <a href=\"https://platform.claude.com/docs/en/models/opus-5-6/migration-guide\">Opus migration documentation</a> before moving a production tool loop; assess effort, output limits, stop reasons and timeouts on representative work.</p><h2>When to cap spend instead of upgrading everything</h2><ol><li>Split work into routine, complex and high-consequence tasks. Retain the cheaper model where it meets acceptance criteria.</li><li>Record billable usage by model, cache bucket and task ID, including successful and rejected attempts. Prefer aggregates and IDs over storing prompts.</li><li>Measure cache benefit on warm and cold requests. Repeated context is only cheap if a valid cache entry is actually hit.</li><li>Choose an effort level and a maximum number of tool turns per evaluated workload. Stop jobs that repeatedly fail acceptance checks rather than funding an unbounded loop.</li></ol><p>For a broader comparison, see the <a href=\"/research/claude-opus-5-6-vs-sonnet-5-6\">Opus vs Sonnet 5.6 routing model</a>. For cache lifetime tradeoffs, see <a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-caching\">Anthropic’s caching documentation</a> and our <a href=\"/research/prompt-caching-economics\">prompt caching economics guide</a>. All examples omit taxes, paid external tools and provider-specific multipliers.</p>",
+      "faq": [
+        {
+          "question": "Is Opus 5.6 more expensive than 5.5?",
+          "answer": "No at standard list rates: both are $4 input and $20 output per million tokens. Actual task usage can differ."
+        },
+        {
+          "question": "What is Opus 5.6 cache pricing?",
+          "answer": "5-minute writes are $5, 1-hour writes $8, and cache reads $0.20 per million tokens on the standard Claude API."
+        },
+        {
+          "question": "How much are 1 million input and 1 million output tokens?",
+          "answer": "At standard uncached rates, $24. Additional token categories and tool charges are separate."
+        },
+        {
+          "question": "Does Opus 5.6 support Batch pricing?",
+          "answer": "The official Claude Platform price list shows $2 input and $10 output per million for Batch requests."
+        }
+      ],
+      "related": [
+        {
+          "slug": "/research/claude-opus-5-5-cost-model",
+          "label": "Opus 5.5 pricing"
+        },
+        {
+          "slug": "/research/claude-sonnet-5-6-pricing",
+          "label": "Sonnet 5.6 pricing"
+        },
+        {
+          "slug": "/research/claude-opus-5-6-vs-sonnet-5-6",
+          "label": "Opus vs Sonnet 5.6"
+        },
+        {
+          "slug": "/research/prompt-caching-economics",
+          "label": "Prompt caching economics"
+        },
+        {
+          "slug": "/research/cost-per-successful-task",
+          "label": "Cost per successful task"
+        }
+      ]
+    }
+  }
+}

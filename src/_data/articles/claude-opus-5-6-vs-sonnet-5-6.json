@@ -1,0 +1,56 @@
+{
+  "slug": "research/claude-opus-5-6-vs-sonnet-5-6",
+  "tags": [
+    "anthropic",
+    "model-routing",
+    "llm-costs",
+    "coding-agents"
+  ],
+  "datePublished": "2026-12-22",
+  "dateModified": "2026-12-22",
+  "image": "https://finopsllm.com/og.png",
+  "languages": {
+    "en": {
+      "title": "Claude Opus 5.6 vs Sonnet 5.6: Cost per Task",
+      "titleCore": "Claude Opus 5.6 vs Sonnet 5.6: when is Opus worth it?",
+      "description": "Compare Opus 5.6 and Sonnet 5.6 API costs. Calculate the break-even point for escalation, retries, and accepted coding or analysis tasks.",
+      "body": "<p>Claude Opus 5.6 has twice Sonnet 5.6's standard Claude API token prices: $4/$20 versus $2/$10 per million input/output tokens. Sonnet is the cheaper first attempt on tasks it can finish reliably. Opus can justify its premium if it reduces failed work or resolves tasks that Sonnet cannot meet within acceptable time and quality limits.</p><p>Rates and positioning checked December 22, 2026: <a href=\"https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6\">Anthropic’s joint release announcement</a>, <a href=\"https://platform.claude.com/docs/en/models/opus-5-6/overview\">Opus model specification</a> and <a href=\"https://platform.claude.com/docs/en/models/sonnet-5-6/overview\">Sonnet model specification</a>. Both launched December 21. Their provider-published prices establish the ratio, not a measured ranking for your workload.</p><h2>Side-by-side standard API economics</h2><table><thead><tr><th>Token type (USD per 1M)</th><th>Sonnet 5.6</th><th>Opus 5.6</th></tr></thead><tbody><tr><td>Input</td><td>$2.00</td><td>$4.00</td></tr><tr><td>Output, including thinking</td><td>$10.00</td><td>$20.00</td></tr><tr><td>5-minute cache write</td><td>$2.50</td><td>$5.00</td></tr><tr><td>1-hour cache write</td><td>$4.00</td><td>$8.00</td></tr><tr><td>Cache read</td><td>$0.10</td><td>$0.20</td></tr></tbody></table><p>Both offer adaptive thinking and a 1M context window. Anthropic positions Sonnet for everyday well-scoped work, Opus for more demanding coding, visual and analytical tasks. Treat those recommendations as candidates for your evaluation. No model is assumed to deliver the same tokens, latency or success rate as the other.</p><h2>Break-even: Sonnet first, then Opus if required</h2><p>Suppose each direct model attempt consumes 10,000 uncached input tokens and 4,000 billed output tokens. Then Sonnet costs $0.06 and Opus $0.12. If an automated acceptance check routes fraction <em>q</em> of initial tasks to exactly one Opus attempt costing $0.12, expected cost per submitted task is $0.06 + q × $0.12. Direct Opus costs $0.12. This simple policy saves token spend when fewer than half of tasks escalate.</p><table><thead><tr><th>Escalation fraction</th><th>Sonnet-first average</th><th>10,000 tasks</th><th>Direct Opus</th></tr></thead><tbody><tr><td>10%</td><td>$0.072</td><td>$720</td><td>$1,200</td></tr><tr><td>25%</td><td>$0.090</td><td>$900</td><td>$1,200</td></tr><tr><td>50%</td><td>$0.120</td><td>$1,200</td><td>$1,200</td></tr><tr><td>75%</td><td>$0.150</td><td>$1,500</td><td>$1,200</td></tr></tbody></table><p>The break-even condition generalizes to (direct Opus cost − first Sonnet cost) / follow-up Opus cost. Recalculate if an escalation carries additional transcripts, failed patches or tests; the second request may use more context than going straight to Opus. If Sonnet plus validation already costs as much as direct Opus, there is no positive escalation threshold at those costs.</p><h2>Compare cost per accepted result, not submitted task</h2><p>The previous table assumes equivalent final outcomes and excludes operating costs. For example, 1,000 submitted tasks at a hypothetical 25% escalation rate cost $90 in model tokens. If only 850 meet the acceptance standard, cost per accepted task is about $0.106. Direct Opus costing $120 for 980 accepted tasks would cost about $0.122 per accepted task. These are illustrative numbers, not actual success rates. Add QA time, tools, latency penalties and rework before choosing. For high-consequence tasks, a stricter pass rate may matter more than a cheaper average.</p><h2>Design a routing test for your own business</h2><ol><li>Choose a fixed, representative test set. Include well-scoped code changes, difficult cross-file investigations, and visually complex documents only if those tasks actually occur in production.</li><li>Define deterministic checks where possible: passing tests, required fields, source support, or human reviewer acceptance. Record which failures trigger escalation rather than retrying everything.</li><li>Replay the same test set against direct Sonnet, direct Opus, and the proposed Sonnet-first policy. Log actual effort settings, token categories and latency for every attempt.</li><li>Group results by task class. A premium model can make sense for one difficult class even when the average cheaper model wins.</li><li>Keep a maximum task budget and a terminal outcome for rejected work. Report the cost and acceptance rate of the whole path, including fallbacks and failures.</li></ol><p>Cost calculations are model-token only at standard rates. If you have access to provider-specific billing or credits, reconcile list-value estimates with actual invoice lines. The <a href=\"/research/claude-opus-5-6-pricing\">Opus 5.6 cost guide</a> covers long cached sessions; the <a href=\"/research/claude-sonnet-5-6-pricing\">Sonnet 5.6 migration guide for budgets</a> explains why reasoning usage can alter spend even at unchanged prices.</p>",
+      "faq": [
+        {
+          "question": "Is Sonnet 5.6 half the price of Opus 5.6?",
+          "answer": "Yes across the listed standard API token categories. Real cost per task depends on tokens, retries, quality and latency."
+        },
+        {
+          "question": "When does Sonnet-first routing break even?",
+          "answer": "In the worked equal-token example, at 50% escalation to one full-price Opus attempt. Use measured direct and follow-up costs for real routing."
+        },
+        {
+          "question": "Should I use Opus 5.6 for all coding tasks?",
+          "answer": "Evaluate complex changes separately from routine tasks. Direct Opus may be appropriate where validation, rework or correctness needs justify the cost."
+        },
+        {
+          "question": "Are the example success rates benchmark results?",
+          "answer": "No. They illustrate arithmetic and give a framework for collecting your own data."
+        }
+      ],
+      "related": [
+        {
+          "slug": "/research/claude-opus-5-6-pricing",
+          "label": "Opus 5.6 pricing and cache rates"
+        },
+        {
+          "slug": "/research/claude-sonnet-5-6-pricing",
+          "label": "Sonnet 5.6 price and migration costs"
+        },
+        {
+          "slug": "/research/cost-per-successful-task",
+          "label": "Cost per successful task"
+        },
+        {
+          "slug": "/research/claude-sonnet-5-5-launch-and-model-routing",
+          "label": "Previous generation model routing"
+        }
+      ]
+    }
+  }
+}
