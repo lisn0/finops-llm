@@ -1,0 +1,58 @@
+---json
+{
+  "permalink": "tools/llm-budget-planner.html",
+  "dateModified": "2026-12-31",
+  "lang": "en",
+  "head": {
+    "title": "LLM Monthly Budget Planner & Spend Cap Calculator · FinOps LLM",
+    "description": "Forecast monthly LLM costs across workloads. Model fixed fees, minimum requests, a spending cap and reserve, and export a private cap-fit scenario.",
+    "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+    "canonical": "https://finopsllm.com/tools/llm-budget-planner",
+    "links": [{"rel":"stylesheet","href":"/assets/finops-tools.css"}],
+    "faq": [
+      {"q":"How do I forecast an LLM monthly budget?","a":"For each workload, multiply expected monthly billed requests by estimated variable cost per request, add its fixed monthly charges, and sum across workloads. Distinguish your current baseline from next-month assumptions."},
+      {"q":"What happens if forecast spend exceeds the cap?","a":"This planner holds the specified reserve, fixed charges and minimum requests constant. It models a uniform proportional reduction of cost-bearing discretionary requests, rounded down, only if protected service fits. Zero-cost requests are preserved."},
+      {"q":"What if minimum service or fixed fees cannot fit?","a":"No compliant plan is shown when fixed charges or protected minimum requests exceed spendable budget. Review the proposed cap, service requirements and unit or fixed costs instead of assuming lower traffic will solve it."},
+      {"q":"Does the planner configure or enforce budget limits?","a":"No. It generates an illustrative local scenario from entered assumptions. Actual cap enforcement needs provider, gateway or application controls. Do not treat this estimate as a guaranteed bill or automate request rejection from it."}
+    ]
+  }
+}
+---
+{% extends "shell.njk" %}{% block body %}
+<nav class="site-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/tools">FinOps tools</a><span aria-hidden="true">/</span><span>Monthly budget planner</span></nav>
+<div class="budget-tool">
+  <p class="tools-kicker">FREE TOOL · BUDGET SCENARIOS</p>
+  <h1>LLM monthly budget planner and spend cap calculator</h1>
+  <p class="tools-lede">Forecast current and next-month costs across workloads. Find whether a spending cap still fits fixed charges, an unallocated reserve and your declared minimum service volume. Export a transparent planning scenario, not an enforced limit.</p>
+  <p class="tools-note"><strong>Private local planner.</strong> The initial three workloads are fictitious examples, not provider bills or prices. Edit or clear the example, enter your own assumptions, and download the result in your browser. This tool sends no inputs or estimates to a server.</p>
+  <form id="budgetForm" novalidate autocomplete="off">
+    <fieldset class="budget-cap"><legend>01 · Monthly budget</legend><div class="budget-cap-grid">
+      <div><label for="cap">Total monthly cap (USD)</label><input id="cap" type="number" min="0" max="1000000000" step="any" aria-describedby="cap-hint" disabled><small id="cap-hint">The planning envelope for all entered workloads.</small></div>
+      <div><label for="reserve">Unallocated reserve (% of cap)</label><input id="reserve" type="number" min="0" max="100" step="any" aria-describedby="reserve-hint" disabled><small id="reserve-hint">For example, 10% of $5,000 leaves $4,500 spendable.</small></div>
+    </div></fieldset>
+    <h2>02 · Current baseline and next-month workloads</h2>
+    <p>Enter expected billed requests, including retries, and average variable cost per billed request (tokens, tools or other per-request costs you want to account for). Enter fixed monthly charges separately: for example, committed capacity or a shared platform fee assigned to one workload, never counted twice. Enter next-month values directly so new workloads can start from zero current requests. Minimum next-month requests are protected service floors, not acceptance-rate targets.</p>
+    <div id="budgetWorkloads"></div>
+    <div class="tools-actions"><button id="budgetAdd" type="button" class="tools-secondary" disabled>Add workload</button><button id="budgetCalculate" type="submit" disabled>Calculate monthly plan</button><button id="budgetExample" type="button" class="tools-secondary" disabled>Reset example</button><button id="budgetClear" type="button" class="tools-secondary" disabled>Clear all</button></div>
+  </form>
+  <p id="budgetStatus" role="status" aria-live="polite">Enable JavaScript to calculate a private budget scenario.</p>
+  <ul id="budgetErrors" class="budget-errors" aria-live="polite"></ul>
+  <noscript><p>The formulas and worked synthetic example below remain available without JavaScript.</p></noscript>
+  <section id="budgetResults" aria-labelledby="budget-results-title" hidden>
+    <h2 id="budget-results-title">03 · Forecast and cap-fit plan</h2>
+    <div class="budget-metrics"><div><span>Entered current baseline</span><strong id="budgetCurrent"></strong></div><div><span>Next-month forecast</span><strong id="budgetForecast"></strong></div><div><span>Spendable cap</span><strong id="budgetSpendable"></strong><small id="budgetReserve"></small></div><div><span>Illustrative planned spend</span><strong id="budgetPlan"></strong></div></div>
+    <p id="budgetChange"></p><p id="budgetDetail" class="tools-note"></p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Monthly per-workload budget plan"><table class="budget-table"><caption>Expected scenario inputs and output. A dash in planned columns means no feasible plan; displayed values are rounded.</caption><thead><tr><th scope="col">Workload</th><th scope="col">Current requests</th><th scope="col">Current cost</th><th scope="col">Forecast requests</th><th scope="col">Forecast cost</th><th scope="col">Next fixed</th><th scope="col">Minimum requests</th><th scope="col">Protected cost</th><th scope="col">Planned requests</th><th scope="col">Planned cost</th><th scope="col">Request cuts</th></tr></thead><tbody id="budgetBody"></tbody></table></div>
+    <div class="tools-actions"><button id="budgetExport" type="button" class="tools-secondary" disabled>Download budget plan CSV</button><span>Includes all entered assumptions, scenario origin, reserve, feasibility status and planned workload totals.</span></div>
+  </section>
+  <h2>How to calculate an LLM monthly budget</h2>
+  <p>For each workload, expected monthly cost is <code>monthly billed requests × variable cost per request + fixed monthly charges</code>. Sum the workload costs. Spendable cap is <code>total cap × (1 − reserve share)</code>. Protected cost is the sum of next-month fixed charges and the declared minimum requests multiplied by their next-month variable costs.</p>
+  <p>If protected cost is above the spendable cap, request cuts within the stated minima cannot solve the gap. If the full forecast exceeds the cap but protected cost fits, the planner proportionally scales only cost-bearing discretionary requests above each minimum: <code>retained share = (spendable cap − protected cost) / discretionary variable cost</code>, clamped from zero to one. Each workload's retained discretionary requests are rounded down to whole requests; requests with zero variable cost are not cut. This conservative scenario may leave unused headroom and does not choose priorities or optimize throughput.</p>
+  <h3>Worked synthetic example</h3>
+  <p>Three fictitious workloads have a combined current baseline of $4,320, next-month forecast of $5,400, and protected cost of $3,430. A $5,000 cap with 10% reserve leaves $4,500 spendable, or a $900 forecast gap. The planner retains approximately 54.31% of cost-bearing discretionary volume, preserves every declared minimum and fixed charge, and rounds the illustrative plan to $4,499.82. These numbers demonstrate the arithmetic only.</p>
+  <h2>Use actual workload evidence before imposing limits</h2>
+  <ol><li>Normalize an itemized usage CSV with the <a href="/tools/llm-usage-analyzer">usage analyzer</a> to identify model/project volume and incomplete costs. Reconcile against invoices.</li><li>Estimate variable cost per request using the <a href="/tools/llm-cost-calculator">LLM token cost calculator</a> or measured billed attempts. Add any separately billed tools or fees you intend to model; check <a href="/tools/llm-api-pricing-tracker">provider pricing</a> and avoid counting a fixed cost twice.</li><li>Check accepted tasks and changed retry economics with the <a href="/tools/llm-routing-calculator">routing calculator</a>. A lower request allowance does not establish that quality or customer demand can be met.</li><li>Review <a href="/research/how-to-budget-for-ai-spend">budget envelopes</a> and <a href="/research/llm-budget-governance">budget governance</a>. This estimates monthly cost at a fixed average rate; it does not simulate tier changes, capped concurrency, minimum commitments that include variable volume, or unexpected traffic. Put real alerting, controls, reconciliation and rollout review where your application and providers can enforce them, not in this calculator.</li></ol>
+  <p><a href="/tools">Browse all FinOps tools</a> · <a href="/book#audit-readiness">Check audit readiness</a></p>
+</div>
+<script type="module" src="/assets/llm-budget-planner.mjs"></script>
+{% endblock %}
