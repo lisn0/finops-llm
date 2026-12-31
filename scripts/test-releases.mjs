@@ -114,7 +114,7 @@ const validOpenAI = 'For models and service tiers with Long rates, use Short for
 globalThis.fetch = async (url) => {
   const host = new URL(url).hostname;
   if (host === 'developers.openai.com') return { ok: true, text: async () => validOpenAI };
-  if (host === 'docs.x.ai') return { ok: false };
+  if (host === 'docs.grok.com') return { ok: false };
   if (host === 'api-docs.deepseek.com') throw new Error('offline test');
   return { ok: true, text: async () => '<p>Table layout changed</p>' };
 };

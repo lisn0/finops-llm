@@ -118,6 +118,8 @@
 <p>Less often than model availability, but often enough that a quarterly review is the minimum. Providers cut prices when competitors do, introduce cheaper tiers of existing models, and deprecate older ones with a migration window. The practical consequence is that routing rules and budget assumptions both go stale — a routing table written six months ago is usually still correct and occasionally sending traffic to a model that is no longer the cheapest option that clears your quality bar.</p>
 <h2>Google's January 2027 price change</h2>
 <p>Our December 31, 2026 Google snapshot covers flat Standard text rates only. Gemini 3.8 and 3.6 Flash move from $0.75 input / $3.75 output / $0.075 cache read to $1.50 / $7.50 / $0.15 per million on January 1, applied by UTC calendar date (Google does not specify a timezone). Storage fees and other modalities are separate; context-length-tiered models are excluded. <a href="https://aistudio.google.com/docs/pricing#gemini-3.8-flash">Official Google pricing</a>.</p>
+<h2>Grok long-context pricing</h2>
+<p>The Standard text table lists Grok prices below 200,000 prompt tokens and higher rates starting at 200,000. The higher rate applies to every token in the request, including cached input. Prices exclude Batch, Priority, regional premiums, and Grok Build-only rates; model availability depends on your account. <a href="https://docs.grok.com/developers/pricing#text-api-pricing">Official Grok pricing</a>.</p>
 <h2>Context windows are a ceiling, not a target</h2>
 <p>The context column shows the maximum a model accepts. It is not a budget to fill. Cost scales with what you actually send, and retrieval that grows context faster than it improves answers is one of the most common causes of a bill that rises without the product getting better. Measure the p95 context length you send in production; that number, not the ceiling, is what your invoice reflects.</p>
 <h2>How we track prices</h2>
@@ -277,6 +279,7 @@ const PROVIDERS = [
     const rates = next && new Date(Date.now()).toISOString().slice(0, 10) >= next.effectiveFrom ? next : m;
     return { id: m.id, name: m.model, input: rates.input, output: rates.output, cacheRead: rates.cacheRead, context: "—", verifiedOn: m.verifiedOn };
   }) },
+  { name: "xAI", color: "#A1A1AA", models: ({{ pricing.xai | dump | safe }}).map(xaiModel) },
   { name: "Meta", color: "#0668E1", models: [
     { name: "Llama 3.3 70B", input: 0.60, output: 0.60, cacheRead: 0.60, cacheWrite: 0.60, context: "128K" },
     { name: "Llama 3.1 405B", input: 3.00, output: 3.00, cacheRead: 3.00, cacheWrite: 3.00, context: "128K" },
@@ -300,19 +303,24 @@ function openaiModel(m) {
     verifiedOn: m.verifiedOn,
   };
 }
+function xaiModel(m) {
+  return { id: m.id, name: m.model, input: m.input, output: m.output, cacheRead: m.cacheRead,
+    longContext: m.longContext, context: m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K', verifiedOn: m.verifiedOn };
+}
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
 const numeric = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const usd = v => '$' + (Math.round(v * 100) === v * 100 ? v.toFixed(2) : v);
 
 function rate(m, field) {
-  if (m.provider !== 'OpenAI') return numeric(m[field]) ? usd(m[field]) : '—';
+  if (m.provider !== 'OpenAI' && m.provider !== 'xAI') return numeric(m[field]) ? usd(m[field]) : '—';
+  if (m.provider === 'xAI' && field === 'cacheWrite') return '—';
   if (!m.longContext) return '—';
   const short = m[field];
   const long = m.longContext[field === 'cacheWrite' ? 'cacheWrite30m' : field];
   if (!numeric(short) || !numeric(long)) return '—';
   const shortWrite = field === 'cacheWrite' ? ' / ' + usd(m.cacheWrite12h) + ' (30m / 12h)' : '';
   const longWrite = field === 'cacheWrite' ? ' / ' + usd(m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
-  return '≤272k: ' + usd(short) + shortWrite + '<br>&gt;272k: ' + usd(long) + longWrite;
+  return (m.provider === 'xAI' ? '&lt;200k: ' : '≤272k: ') + usd(short) + shortWrite + (m.provider === 'xAI' ? '<br>≥200k: ' : '<br>&gt;272k: ') + usd(long) + longWrite;
 }
 
 function renderPricing() {
@@ -327,7 +335,7 @@ function renderPricing() {
       ${p.models.map(m => `
         <div class="model-row">
           <span class="name">${escapeHtml(m.name)}</span>
-          <span class="price">${m.longContext ? "≤272k: " : ""}$${m.input} / $${m.output}${m.longContext ? "<br>&gt;272k: $" + m.longContext.input + " / $" + m.longContext.output : ""}</span>
+          <span class="price">${m.longContext ? (p.name === "xAI" ? "&lt;200k: " : "≤272k: ") : ""}$${m.input} / $${m.output}${m.longContext ? (p.name === "xAI" ? "<br>≥200k: $" : "<br>&gt;272k: $") + m.longContext.input + " / $" + m.longContext.output : ""}</span>
         </div>
       `).join('')}
     </div>
@@ -371,9 +379,10 @@ fetch('/api/pricing').then(r => r.ok ? r.json() : null).then(d => {
     if (p.name === 'OpenAI' && (!live.every(m => m.shortContextLimit === 272000 &&
       m.longContext && ['input','output','cacheRead','cacheWrite30m','cacheWrite12h'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) ||
       !p.models.every(m => live.some(row => row.id === m.id)))) return;
+    if (p.name === 'xAI' && (!live.every(m => m.shortContextLimit === 199999 && Number.isSafeInteger(m.context) && m.context >= 200000 && m.longContext && ['input','output','cacheRead'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) || !p.models.every(m => live.some(row => row.id === m.id)))) return;
     p.models = live.map(m => ({
       rateSource: source === 'provider_table' ? 'Provider table' : source === 'baseline' ? 'Baseline fallback' + (/^\d{4}-\d{2}-\d{2}$/.test(m.verifiedOn || '') ? ' · checked ' + m.verifiedOn : '') : 'Source unreported',
-      ...(p.name === 'OpenAI' ? openaiModel(m) : {}),
+      ...(p.name === 'OpenAI' ? openaiModel(m) : p.name === 'xAI' ? xaiModel(m) : {}),
       id: m.id, name: m.model, input: m.input, output: m.output,
       cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: p.name === 'OpenAI' ? m.cacheWrite30m : (numeric(m.cacheWrite5m) ? m.cacheWrite5m : null),
       context: !numeric(m.context) || !m.context ? '—' : m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K',

@@ -126,7 +126,7 @@ test('both dated embedded tracker and calculator use the scheduled prices during
     assert.ok(Math.abs(monthly - (stamp===before?2362.5:4725)) < 1e-8);
     assert.match(elements.resultsBody.innerHTML, stamp===before?/\$2363/:/\$4725/);
     const el = Object.fromEntries(['pricingGrid','pricingBody','lastUpdated'].map(id=>[id,{innerHTML:'',textContent:''}]));
-    runInNewContext(tracker.replace('{{ pricing.openai | dump | safe }}',JSON.stringify(baseline.openai)).replace('{{ pricing.google | dump | safe }}',JSON.stringify(google)),{ document:{getElementById:id=>el[id]}, Date:date,fetch:async()=>({ok:false}) });
+    runInNewContext(tracker.replace('{{ pricing.openai | dump | safe }}',JSON.stringify(baseline.openai)).replace('{{ pricing.google | dump | safe }}',JSON.stringify(google)).replace('{{ pricing.xai | dump | safe }}',JSON.stringify(baseline.xai)),{ document:{getElementById:id=>el[id]}, Date:date,fetch:async()=>({ok:false}) });
     assert.match(el.pricingBody.innerHTML, stamp===before?/Gemini 3\.8 Flash[\s\S]*?\$0\.75[\s\S]*?\$3\.75[\s\S]*?\$0\.075/:/Gemini 3\.8 Flash[\s\S]*?\$1\.50[\s\S]*?\$7\.50[\s\S]*?\$0\.15/);
     assert.match(el.pricingBody.innerHTML, /Published snapshot · checked 2026-12-31/);
   }

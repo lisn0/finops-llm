@@ -461,15 +461,15 @@ const PRICING_BASELINE = {
 		{ id: 'gemini-3-flash-preview', model: 'Gemini 3 Flash Preview', input: 0.5, output: 3, cacheRead: 0.05, verifiedOn: '2026-12-31' },
 		{ id: 'gemini-2-5-flash-lite', model: 'Gemini 2.5 Flash-Lite', input: 0.1, output: 0.4, cacheRead: 0.01, verifiedOn: '2026-12-31' },
 	],
+	// Public Text API Standard prices (prompt reaches 200k = Long).
 	xai: [
-		{ id: 'grok-4-7', model: 'grok-4.7', input: 2, output: 6, cacheRead: 0.5, context: 500000 },
-		{ id: 'grok-build-0-1', model: 'grok-build-0.1', input: 1, output: 2, cacheRead: 0.2, context: 256000 },
-		{ id: 'grok-4-6', model: 'grok-4.6', input: 2, output: 6, cacheRead: 0.5, context: 500000 },
-		{ id: 'grok-4-5', model: 'grok-4.5', input: 2, output: 6, cacheRead: 0.3, context: 500000 },
-		{ id: 'grok-4-3', model: 'grok-4.3', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000 },
-		{ id: 'grok-4-20-multi-agent-0309', model: 'grok-4.20-multi-agent-0309', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000 },
-		{ id: 'grok-4-20-0309-reasoning', model: 'grok-4.20-0309-reasoning', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000 },
-		{ id: 'grok-4-20-0309-non-reasoning', model: 'grok-4.20-0309-non-reasoning', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000 },
+		{ id: 'grok-4-7', model: 'grok-4.7', input: 2, output: 6, cacheRead: 0.5, context: 500000, shortContextLimit: 199999, longContext: { input: 4, output: 12, cacheRead: 1.0 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-6', model: 'grok-4.6', input: 2, output: 6, cacheRead: 0.5, context: 500000, shortContextLimit: 199999, longContext: { input: 4, output: 12, cacheRead: 1.0 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-5', model: 'grok-4.5', input: 2, output: 6, cacheRead: 0.3, context: 500000, shortContextLimit: 199999, longContext: { input: 4, output: 12, cacheRead: 0.6 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-3', model: 'grok-4.3', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000, shortContextLimit: 199999, longContext: { input: 2.5, output: 5.0, cacheRead: 0.4 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-20-multi-agent-0309', model: 'grok-4.20-multi-agent-0309', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000, shortContextLimit: 199999, longContext: { input: 2.5, output: 5.0, cacheRead: 0.4 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-20-0309-reasoning', model: 'grok-4.20-0309-reasoning', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000, shortContextLimit: 199999, longContext: { input: 2.5, output: 5.0, cacheRead: 0.4 }, verifiedOn: '2026-12-31' },
+		{ id: 'grok-4-20-0309-non-reasoning', model: 'grok-4.20-0309-non-reasoning', input: 1.25, output: 2.5, cacheRead: 0.2, context: 1000000, shortContextLimit: 199999, longContext: { input: 2.5, output: 5.0, cacheRead: 0.4 }, verifiedOn: '2026-12-31' },
 	],
 	// Peak (list) prices; DeepSeek's off-peak window is half.
 	deepseek: [
@@ -508,18 +508,9 @@ const PRICING_SOURCES = [
 	},
 	{
 		key: 'xai',
-		url: 'https://docs.x.ai/developers/pricing',
+		url: 'https://docs.grok.com/developers/pricing.md',
 		order: ['input', 'cacheRead', 'output'],
-		// "grok-4.7 | Long context ≥ | 200k | tokens | 500k | $2.00 | $0.50 | $6.00 | …long-context repeats".
-		parse(cells) {
-			const out = [];
-			cells.forEach((c, i) => {
-				if (!/^grok-[0-9a-z][0-9a-z.-]*$/.test(c) || !String(cells[i + 1]).startsWith('Long context')) return;
-				const [input, cacheRead, output] = cells.slice(i + 5, i + 8).map(dollars);
-				out.push({ id: c.replace(/\./g, '-'), model: c, input, cacheRead, output, context: tokens(cells[i + 4]) });
-			});
-			return out;
-		},
+		parseHtml: parseXaiStandard,
 	},
 	{
 		key: 'deepseek',
@@ -632,6 +623,20 @@ function validateProvider(models, src) {
 		return models.every(m => {
 			if (m.shortContextLimit !== 272000 || !valid(m) || !valid(m.longContext) ||
 				!fields.every(f => m.longContext[f] >= m[f])) return false;
+			const b = baseline.find(row => row.id === m.id);
+			return !b || (near(m, b) && near(m.longContext, b.longContext));
+		});
+	}
+
+	if (src.key === 'xai') {
+		if (!baseline.every(b => models.some(m => m.id === b.id))) return false;
+		const fields = src.order;
+		const valid = rates => rates && fields.every(f => typeof rates[f] === 'number' && Number.isFinite(rates[f]) && rates[f] > 0) &&
+			rates.cacheRead <= rates.input && rates.input <= rates.output;
+		const near = (row, base) => fields.every(f => row[f] <= base[f] * PRICE_DRIFT_MAX && row[f] >= base[f] / PRICE_DRIFT_MAX);
+		return models.every(m => {
+			if (m.shortContextLimit !== 199999 || !Number.isSafeInteger(m.context) || m.context < 200000 ||
+				!valid(m) || !valid(m.longContext) || !fields.every(f => m.longContext[f] >= m[f])) return false;
 			const b = baseline.find(row => row.id === m.id);
 			return !b || (near(m, b) && near(m.longContext, b.longContext));
 		});
@@ -867,6 +872,53 @@ function parseGooglePricing(markdown) {
 		models.push(selected);
 	}
 	return models;
+}
+
+/**
+ * The old HTML parser guessed offsets: the current cell at +5 was output,
+ * +6 was long input, +7 was long cache read. The validator correctly rejected
+ * that shifted triple. The official Markdown text table labels each tier and
+ * rate; require the full pair with equal context and the exact boundary rule.
+ * Do not read the separate Batch, Priority, regional or Grok Build tables.
+ */
+function parseXaiStandard(document) {
+	const headings = [...document.matchAll(/^### Text API Pricing[ \t]*$/gm)];
+	if (headings.length !== 1) return [];
+	const section = document.slice(headings[0].index + headings[0][0].length).trimStart().split(/^#{1,3} /m)[0];
+	if (!/requests whose prompt reaches the listed token threshold are billed at the higher rate for all tokens in the request/i.test(section)) return [];
+	const lines = section.split(/\r?\n/);
+	const cells = line => line.trim().slice(1, -1).split('|').map(v => v.trim());
+	const columns = ['Model', 'Context', 'Input / 1M tokens', 'Cached input / 1M tokens', 'Output / 1M tokens'];
+	if (!lines[0]?.startsWith('|') || cells(lines[0]).join('|') !== columns.join('|') ||
+		!lines[1]?.startsWith('|') || cells(lines[1]).length !== columns.length || !cells(lines[1]).every(v => /^:?-{3,}:?$/.test(v))) return [];
+	const pairs = new Map();
+	for (const line of lines.slice(2)) {
+		if (!line.startsWith('|')) break;
+		const row = cells(line);
+		const model = row[0].match(/^(grok-[0-9][0-9a-z.-]*) \((<|≥) 200k prompt tokens\)$/);
+		// Current Text API rows all have documented 200k pairs. A new flat or
+		// differently tiered entry needs review instead of guessing its limits.
+		if (!model || row.length !== columns.length || !line.trim().endsWith('|')) return [];
+		const context = /^[0-9]+(?:\.[0-9]+)?[kM]$/.test(row[1]) ? tokens(row[1]) : undefined;
+		if (!Number.isSafeInteger(context) || context < 200000) return [];
+		const priceCells = row.slice(2);
+		if (!priceCells.every(cell => /^\$[0-9]+(?:\.[0-9]+)?$/.test(cell))) return [];
+		const [input, cacheRead, output] = priceCells.map(dollars);
+		const pair = pairs.get(model[1]) || { context };
+		const tier = model[2] === '<' ? 'short' : 'long';
+		if (pair.context !== context || pair[tier]) return [];
+		pair[tier] = { input, cacheRead, output };
+		pairs.set(model[1], pair);
+	}
+	const rows = [];
+	for (const [model, pair] of pairs) {
+		if (!pair.short || !pair.long) return [];
+		rows.push({ id: model.replace(/\./g, '-'), model, ...pair.short, context: pair.context,
+			shortContextLimit: 199999, longContext: pair.long });
+	}
+	// Distinct source IDs must not collapse to the same route/UI id.
+	if (new Set(rows.map(m => m.id)).size !== rows.length) return [];
+	return rows;
 }
 
 /**

@@ -210,7 +210,7 @@
   <td>{{ m.model }}{% if m.verifiedOn %}<br><small>Fallback checked {{ m.verifiedOn }}</small>{% endif %}</td>
   {%- for f in ['input', 'output', 'cacheRead', 'cacheWrite5m'] %}
   {%- set v = m[f] %}
-  <td class="price-cell official" data-f="{{ f }}"{% if m.nextRates and m.nextRates[f] is number %} data-next-val="{{ m.nextRates[f] }}"{% endif %}{% if v is number %} data-val="{{ v }}">${{ v.toFixed(2) if (v * 100) | round == v * 100 else v }}{% else %}>—{% endif %}</td>
+  <td class="price-cell official" data-f="{{ f }}"{% if m.nextRates and m.nextRates[f] is number %} data-next-val="{{ m.nextRates[f] }}"{% endif %}{% if v is number %} data-val="{{ v }}">{% if key == 'xai' and m.longContext and m.longContext[f] is number %}&lt;200k: ${{ v }}<br>≥200k: ${{ m.longContext[f] }}{% else %}${{ v.toFixed(2) if (v * 100) | round == v * 100 else v }}{% endif %}{% else %}>—{% endif %}</td>
   {%- endfor %}
   <td class="limit-cell official" data-f="context"{% if m.context %} data-val="{{ m.context }}">{{ (m.context / 1000000) ~ 'M' if m.context >= 1000000 else (m.context / 1000) ~ 'K' }}{% else %}>—{% endif %}</td>
   <td>{{ batch }}</td>
@@ -390,6 +390,7 @@
 <div class="footnotes">
   <p><sup>*</sup> Claude Sonnet 5 is $2/$10 per 1M tokens permanently — the increase to $3/$15 that had been scheduled for 1 September 2026 was cancelled. For Claude, cache-write figures are the 5-minute TTL; the 1-hour TTL costs 2&times; the base input rate. Claude Opus 4.8, 4.7 and 4.6 share Claude Opus 5 pricing. Claude 4.7 and newer use a tokenizer that produces roughly 30% more tokens for the same text, so compare cost per task, not cost per token.</p>
   <p>Google flat Standard text rates checked December 31, 2026. Gemini 3.8 and 3.6 Flash cost $0.75/$3.75/$0.075 (input/output/cache read per million) through December 31, and $1.50/$7.50/$0.15 starting January 1, 2027. Static values show the checked snapshot; the script applies the announced UTC calendar-date schedule (Google does not specify timezone). Storage and audio charges are excluded. <a href="https://aistudio.google.com/docs/pricing#gemini-3.8-flash">Official Google pricing</a>.</p>
+  <p>Grok Standard Text API prices checked December 31, 2026 against the <a href="https://docs.grok.com/developers/pricing#text-api-pricing">official pricing table</a>. At 200,000 prompt tokens (including cached tokens), the listed higher rates apply to all tokens in that request. Batch, Priority, regional premiums, and Grok Build-only rates are excluded; listed prices do not establish account access.</p>
   <p>Values not explicitly provided by providers are shown in <span class="est">gray</span>.</p>
   <p>Meta Llama prices reflect hosted API pricing (Fireworks, Together, etc.), not self-hosted cost. Self-hosting economics are covered in our <a href="/research/open-source-vs-closed-cost">Open-Source vs Closed-Source Cost Comparison</a>.</p>
   <p>Context windows are maximum supported; actual availability may vary by tier.</p>

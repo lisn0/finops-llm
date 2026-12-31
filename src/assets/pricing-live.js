@@ -41,19 +41,21 @@
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (!data) return;
-      var openaiApplied = false;
+      var tierApplied = { openai: false, xai: false };
       Object.keys(PROVIDER_NAMES).forEach(function (key) {
         if (!Array.isArray(data[key])) return;
-        if (key === 'openai') {
+        if (key === 'openai' || key === 'xai') {
+          var expectedLimit = key === 'openai' ? 272000 : 199999;
+          var rateFields = key === 'openai' ? ['input', 'output', 'cacheRead', 'cacheWrite30m', 'cacheWrite12h'] : ['input', 'output', 'cacheRead'];
           var current = Array.prototype.filter.call(document.querySelectorAll('tr[data-model]'), function(r) {
             var p = r.querySelector('.provider-cell');
-            return p && p.textContent.trim() === 'OpenAI';
+            return p && p.textContent.trim() === PROVIDER_NAMES[key];
           });
-          if (!data[key].every(function(m) { return m && m.shortContextLimit === 272000 && m.longContext &&
-            ['input', 'output', 'cacheRead', 'cacheWrite30m', 'cacheWrite12h'].every(function(f) { return ok(m[f]) && ok(m.longContext[f]); }); }) ||
+          if (!data[key].every(function(m) { return m && m.shortContextLimit === expectedLimit && (key !== 'xai' || (Number.isSafeInteger(m.context) && m.context >= 200000)) && m.longContext &&
+            rateFields.every(function(f) { return ok(m[f]) && ok(m.longContext[f]); }); }) ||
             !current.every(function(r) { return data[key].some(function(m) { return m.id === r.getAttribute('data-model'); }); })) return;
         }
-        if (key === 'openai') openaiApplied = true;
+        if (key === 'openai' || key === 'xai') tierApplied[key] = true;
         var last = null;
         data[key].forEach(function (m) {
           if (!m || !m.id || !/^[a-z0-9-]+$/.test(m.id)) return;
@@ -86,12 +88,12 @@
           tr.querySelectorAll('[data-f]').forEach(function (cell) {
             var f = cell.getAttribute('data-f');
             var v = m[f];
-            if (key === 'openai' && f !== 'context') {
+            if ((key === 'openai' && f !== 'context') || (key === 'xai' && ['input', 'output', 'cacheRead'].indexOf(f) !== -1)) {
               if (!ok(v) || !ok(m.longContext[f])) return;
               cell.setAttribute('data-val', v);
               var shortWrite = f === 'cacheWrite30m' ? ' / ' + fmt(f, m.cacheWrite12h) + ' (30m / 12h)' : '';
               var longWrite = f === 'cacheWrite30m' ? ' / ' + fmt(f, m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
-              cell.innerHTML = '≤272k: ' + fmt(f, v) + shortWrite + '<br>&gt;272k: ' + fmt(f, m.longContext[f]) + longWrite;
+              cell.innerHTML = (key === 'xai' ? '&lt;200k: ' : '≤272k: ') + fmt(f, v) + shortWrite + (key === 'xai' ? '<br>≥200k: ' : '<br>&gt;272k: ') + fmt(f, m.longContext[f]) + longWrite;
               return;
             }
             if (!ok(v) || String(v) === cell.getAttribute('data-val')) return;
@@ -104,7 +106,7 @@
       var status = document.getElementById('pricing-source-summary');
       if (status) {
         var summary = Object.keys(PROVIDER_NAMES).map(function (key) {
-          if (key === 'openai' && !openaiApplied) return PROVIDER_NAMES[key] + ': published tier snapshot';
+          if (key in tierApplied && !tierApplied[key]) return PROVIDER_NAMES[key] + ': published tier snapshot';
           var source = data.providerStatus && data.providerStatus[key] && data.providerStatus[key].source;
           return PROVIDER_NAMES[key] + ': ' + (source === 'provider_table' ? 'provider table' : source === 'baseline' ? 'baseline fallback' : 'source unreported');
         });
