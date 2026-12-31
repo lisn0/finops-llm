@@ -123,7 +123,7 @@
 <h2>Context windows are a ceiling, not a target</h2>
 <p>The context column shows the maximum a model accepts. It is not a budget to fill. Cost scales with what you actually send, and retrieval that grows context faster than it improves answers is one of the most common causes of a bill that rises without the product getting better. Measure the p95 context length you send in production; that number, not the ceiling, is what your invoice reflects.</p>
 <h2>How we track prices</h2>
-  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. Worker check timestamps and upstream HTTP Age (when reported) are request observations, not price-publication dates. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude models with prompt-length pricing are excluded from the automated flat-rate table. Verify rates before budgeting. Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
+  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. Worker check timestamps and upstream HTTP Age (when reported) are request observations, not price-publication dates. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude Haiku 5.5 uses whole-request Short rates through 100k billed input tokens, Long above 100k including cache reads and writes; the table includes both cache-write TTLs for Haiku. Verify rates before budgeting. Other Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
   <p>Original snapshot date (not a guarantee of price freshness): <span id="lastUpdated">2026-09-22</span>. Claude 5.6 and OpenAI flagship fallback rows were checked on 2026-12-31. See <a href="/tools/llm-cost-calculator">workload calculator</a> for selected OpenAI tiers.</p>
 </div>
 
@@ -263,17 +263,7 @@
 let UPDATED = "2026-09-22";
 const PROVIDERS = [
   { name: "OpenAI", color: "#00A67E", models: ({{ pricing.openai | dump | safe }}).map(openaiModel) },
-  { name: "Anthropic", color: "#D97757", models: [
-    { id: "opus-5-6", name: "Claude Opus 5.6", input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, context: "1M", verifiedOn: "2026-12-31" },
-    { id: "sonnet-5-6", name: "Claude Sonnet 5.6", input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, context: "1M", verifiedOn: "2026-12-31" },
-    { id: "fable-5-1", name: "Claude Fable 5.1", input: 10.00, output: 50.00, cacheRead: 0.25, cacheWrite: 12.50, context: "1M" },
-    { id: "opus-5-5", name: "Claude Opus 5.5", input: 4.00, output: 20.00, cacheRead: 0.20, cacheWrite: 5.00, context: "1M" },
-    { id: "fable-5", name: "Claude Fable 5", input: 10.00, output: 50.00, cacheRead: 1.00, cacheWrite: 12.50, context: "1M" },
-    { id: "opus-5", name: "Claude Opus 5", input: 5.00, output: 25.00, cacheRead: 0.50, cacheWrite: 6.25, context: "1M" },
-    { id: "sonnet-5", name: "Claude Sonnet 5", input: 2.00, output: 10.00, cacheRead: 0.20, cacheWrite: 2.50, context: "1M" },
-    { id: "sonnet-4-6", name: "Claude Sonnet 4.6", input: 3.00, output: 15.00, cacheRead: 0.30, cacheWrite: 3.75, context: "1M" },
-    { id: "haiku-4-5", name: "Claude Haiku 4.5", input: 1.00, output: 5.00, cacheRead: 0.10, cacheWrite: 1.25, context: "200K" },
-  ]},
+  { name: "Anthropic", color: "#D97757", models: ({{ pricing.anthropic | dump | safe }}).map(anthropicModel) },
   { name: "Google", color: "#4285F4", models: ({{ pricing.google | dump | safe }}).map(m => {
     const next = m.nextRates;
     const rates = next && new Date(Date.now()).toISOString().slice(0, 10) >= next.effectiveFrom ? next : m;
@@ -303,6 +293,11 @@ function openaiModel(m) {
     verifiedOn: m.verifiedOn,
   };
 }
+function anthropicModel(m) {
+  return { id:m.id, name:m.model, input:m.input, output:m.output, cacheRead:m.cacheRead,
+    cacheWrite:m.cacheWrite5m, cacheWrite1h:m.cacheWrite1h, longContext:m.longContext,
+    context:m.context ? (m.context >= 1e6 ? m.context / 1e6 + 'M' : m.context / 1000 + 'K') : '—', verifiedOn:m.verifiedOn };
+}
 function xaiModel(m) {
   return { id: m.id, name: m.model, input: m.input, output: m.output, cacheRead: m.cacheRead,
     longContext: m.longContext, context: m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K', verifiedOn: m.verifiedOn };
@@ -312,15 +307,16 @@ const numeric = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const usd = v => '$' + (Math.round(v * 100) === v * 100 ? v.toFixed(2) : v);
 
 function rate(m, field) {
-  if (m.provider !== 'OpenAI' && m.provider !== 'xAI') return numeric(m[field]) ? usd(m[field]) : '—';
+  const haiku = m.id === 'haiku-5-5';
+  if (m.provider !== 'OpenAI' && m.provider !== 'xAI' && !haiku) return numeric(m[field]) ? usd(m[field]) : '—';
   if (m.provider === 'xAI' && field === 'cacheWrite') return '—';
   if (!m.longContext) return '—';
   const short = m[field];
-  const long = m.longContext[field === 'cacheWrite' ? 'cacheWrite30m' : field];
+  const long = m.longContext[field === 'cacheWrite' ? (haiku ? 'cacheWrite5m' : 'cacheWrite30m') : field];
   if (!numeric(short) || !numeric(long)) return '—';
-  const shortWrite = field === 'cacheWrite' ? ' / ' + usd(m.cacheWrite12h) + ' (30m / 12h)' : '';
-  const longWrite = field === 'cacheWrite' ? ' / ' + usd(m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
-  return (m.provider === 'xAI' ? '&lt;200k: ' : '≤272k: ') + usd(short) + shortWrite + (m.provider === 'xAI' ? '<br>≥200k: ' : '<br>&gt;272k: ') + usd(long) + longWrite;
+  const shortWrite = field === 'cacheWrite' ? ' / ' + usd(haiku ? m.cacheWrite1h : m.cacheWrite12h) + (haiku ? ' (5m / 1h)' : ' (30m / 12h)') : '';
+  const longWrite = field === 'cacheWrite' ? ' / ' + usd(haiku ? m.longContext.cacheWrite1h : m.longContext.cacheWrite12h) + (haiku ? ' (5m / 1h)' : ' (30m / 12h)') : '';
+  return (haiku ? '≤100k: ' : m.provider === 'xAI' ? '&lt;200k: ' : '≤272k: ') + usd(short) + shortWrite + (haiku ? '<br>&gt;100k: ' : m.provider === 'xAI' ? '<br>≥200k: ' : '<br>&gt;272k: ') + usd(long) + longWrite;
 }
 
 function renderPricing() {
@@ -335,7 +331,7 @@ function renderPricing() {
       ${p.models.map(m => `
         <div class="model-row">
           <span class="name">${escapeHtml(m.name)}</span>
-          <span class="price">${m.longContext ? (p.name === "xAI" ? "&lt;200k: " : "≤272k: ") : ""}$${m.input} / $${m.output}${m.longContext ? (p.name === "xAI" ? "<br>≥200k: $" : "<br>&gt;272k: $") + m.longContext.input + " / $" + m.longContext.output : ""}</span>
+          <span class="price">${m.longContext ? (m.id === "haiku-5-5" ? "≤100k: " : p.name === "xAI" ? "&lt;200k: " : "≤272k: ") : ""}$${m.input} / $${m.output}${m.longContext ? (m.id === "haiku-5-5" ? "<br>&gt;100k: $" : p.name === "xAI" ? "<br>≥200k: $" : "<br>&gt;272k: $") + m.longContext.input + " / $" + m.longContext.output : ""}</span>
         </div>
       `).join('')}
     </div>
@@ -396,10 +392,13 @@ fetch('/api/pricing').then(r => r.ok ? r.json() : null).then(d => {
       m.longContext && ['input','output','cacheRead','cacheWrite30m','cacheWrite12h'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) ||
       !p.models.every(m => live.some(row => row.id === m.id)))) return;
     if (p.name === 'xAI' && (!live.every(m => m.shortContextLimit === 199999 && Number.isSafeInteger(m.context) && m.context >= 200000 && m.longContext && ['input','output','cacheRead'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) || !p.models.every(m => live.some(row => row.id === m.id)))) return;
+    if (p.name === 'Anthropic' && !live.some(m => m.id === 'haiku-5-5' && m.shortContextLimit === 100000 && m.context === 1000000 && m.maxOutputTokens === 128000 &&
+      m.longContext && ['input','output','cacheRead','cacheWrite5m','cacheWrite1h'].every(f => numeric(m[f]) && numeric(m.longContext[f])))) return;
     p.models = live.map(m => ({
       rateSource: (source === 'provider_table' ? 'Provider table' : source === 'baseline' ? 'Baseline fallback' + (/^\d{4}-\d{2}-\d{2}$/.test(m.verifiedOn || '') ? ' · checked ' + m.verifiedOn : '') : 'Source unreported') + receipt.suffix,
       ...(p.name === 'OpenAI' ? openaiModel(m) : p.name === 'xAI' ? xaiModel(m) : {}),
       id: m.id, name: m.model, input: m.input, output: m.output,
+      ...(m.id === 'haiku-5-5' ? { longContext:m.longContext, cacheWrite1h:m.cacheWrite1h } : {}),
       cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: p.name === 'OpenAI' ? m.cacheWrite30m : (numeric(m.cacheWrite5m) ? m.cacheWrite5m : null),
       context: !numeric(m.context) || !m.context ? '—' : m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K',
     }));

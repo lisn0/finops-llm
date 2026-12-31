@@ -55,7 +55,7 @@ function providerReceipt(status) {
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {
       if (!data) return;
-      var tierApplied = { openai: false, xai: false };
+      var tierApplied = { openai: false, xai: false, anthropic: false };
       Object.keys(PROVIDER_NAMES).forEach(function (key) {
         if (!Array.isArray(data[key])) return;
         if (key === 'openai' || key === 'xai') {
@@ -69,7 +69,11 @@ function providerReceipt(status) {
             rateFields.every(function(f) { return ok(m[f]) && ok(m.longContext[f]); }); }) ||
             !current.every(function(r) { return data[key].some(function(m) { return m.id === r.getAttribute('data-model'); }); })) return;
         }
-        if (key === 'openai' || key === 'xai') tierApplied[key] = true;
+        if (key === 'anthropic' && !data[key].some(function(m) {
+          return m && m.id === 'haiku-5-5' && m.shortContextLimit === 100000 && m.context === 1000000 && m.maxOutputTokens === 128000 && m.longContext &&
+            ['input','output','cacheRead','cacheWrite5m','cacheWrite1h'].every(function(f) { return ok(m[f]) && ok(m.longContext[f]); });
+        })) return;
+        if (key in tierApplied) tierApplied[key] = true;
         var last = null;
         data[key].forEach(function (m) {
           if (!m || !m.id || !/^[a-z0-9-]+$/.test(m.id)) return;
@@ -102,12 +106,13 @@ function providerReceipt(status) {
           tr.querySelectorAll('[data-f]').forEach(function (cell) {
             var f = cell.getAttribute('data-f');
             var v = m[f];
-            if ((key === 'openai' && f !== 'context') || (key === 'xai' && ['input', 'output', 'cacheRead'].indexOf(f) !== -1)) {
+            var haiku = key === 'anthropic' && m.id === 'haiku-5-5';
+            if ((haiku && f !== 'context') || (key === 'openai' && f !== 'context') || (key === 'xai' && ['input', 'output', 'cacheRead'].indexOf(f) !== -1)) {
               if (!ok(v) || !ok(m.longContext[f])) return;
               cell.setAttribute('data-val', v);
-              var shortWrite = f === 'cacheWrite30m' ? ' / ' + fmt(f, m.cacheWrite12h) + ' (30m / 12h)' : '';
-              var longWrite = f === 'cacheWrite30m' ? ' / ' + fmt(f, m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
-              cell.innerHTML = (key === 'xai' ? '&lt;200k: ' : '≤272k: ') + fmt(f, v) + shortWrite + (key === 'xai' ? '<br>≥200k: ' : '<br>&gt;272k: ') + fmt(f, m.longContext[f]) + longWrite;
+              var shortWrite = haiku && f === 'cacheWrite5m' ? ' / ' + fmt(f,m.cacheWrite1h) + ' (5m / 1h)' : f === 'cacheWrite30m' ? ' / ' + fmt(f, m.cacheWrite12h) + ' (30m / 12h)' : '';
+              var longWrite = haiku && f === 'cacheWrite5m' ? ' / ' + fmt(f,m.longContext.cacheWrite1h) + ' (5m / 1h)' : f === 'cacheWrite30m' ? ' / ' + fmt(f, m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
+              cell.innerHTML = (haiku ? '≤100k: ' : key === 'xai' ? '&lt;200k: ' : '≤272k: ') + fmt(f, v) + shortWrite + (haiku ? '<br>&gt;100k: ' : key === 'xai' ? '<br>≥200k: ' : '<br>&gt;272k: ') + fmt(f, m.longContext[f]) + longWrite;
               return;
             }
             if (!ok(v) || String(v) === cell.getAttribute('data-val')) return;

@@ -466,3 +466,38 @@ test('pricing attempt receipts distinguish cache Age, unknown Age, fallback fail
   assert.equal(alternate.provider_attempt_checked_at,'');
   assert.equal(alternate.provider_upstream_reported_age_seconds,'');
 });
+
+const haiku55=officialRates.anthropic.find(m=>m.id==='haiku-5-5');
+test('Haiku 5.5 prices the entire request across its independently verified 100k boundary, including both cache-write TTLs',async()=>{
+  for(const [input,tier,total,read,short,extended] of [[100000,'short',414,.01,.125,.2],[100001,'long',2070.015,.05,.625,1]]) {
+    for(const mode of ['standard','batch']){
+      const c=mount({updated:officialRates.updated,anthropic:[haiku55]});
+      c.input({inputTokens:input,outputTokens:10000,requestsPerDay:1000,cacheHitRate:30,cacheWriteShortRate:20,cacheWriteExtendedRate:10});
+      c.mode(mode);
+      const [row]=await records(c), factor=mode==='batch'?.5:1;
+      // 100k: 40k * .1 + 30k * .01 + 20k * .125 + 10k * .2 + 10k * .5 = $0.0138, 30k monthly requests = $414.
+      assert.equal(row.pricing_tier,tier);
+      assert.equal(row.short_context_input_limit,'100000');
+      closeCost(row.monthly_usd,total*factor);
+      closeCost(row.cache_read_usd_per_million,read*factor);
+      closeCost(row.cache_write_short_usd_per_million,short*factor);
+      closeCost(row.cache_write_extended_usd_per_million,extended*factor);
+      assert.match(c.elements.resultsBody.innerHTML,/context rates \((?:≤100k|&gt;100k) input\)/);
+      if(mode==='batch')closeCost(row.reference_standard_monthly_usd,total);
+    }
+  }
+});
+test('Haiku documented context/output caps and unsupported modes stay unpriced; malformed live block cannot flatten its Long price',async()=>{
+  for(const workload of [{inputTokens:900000,outputTokens:100001},{inputTokens:10000,outputTokens:128001}]){
+    const c=mount({updated:officialRates.updated,anthropic:[haiku55]});
+    c.input(workload);c.flush();
+    assert.match(c.elements.resultsBody.innerHTML,/Workload exceeds documented model limits/);assert.equal(c.elements.exportEstimate.disabled,true);
+  }
+  const c=mount({updated:officialRates.updated,anthropic:[haiku55,opus]});
+  c.input({inputTokens:100001,outputTokens:10000,requestsPerDay:1000});
+  c.replacePricing({updated:officialRates.updated,anthropic:[{...haiku55,longContext:undefined},opus]});
+  const priced=(await records(c)).find(r=>r.model===haiku55.model);
+  assert.equal(priced.pricing_tier,'long');assert.equal(priced.input_usd_per_million,'0.5');
+  c.mode('fast');c.flush();
+  assert.match(c.elements.resultsBody.innerHTML,/Fast rate unavailable for this model/);
+});

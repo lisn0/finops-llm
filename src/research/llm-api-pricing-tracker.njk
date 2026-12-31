@@ -59,7 +59,7 @@
 <nav class="langsw" aria-label="Language"><a href="/research/llm-api-pricing-tracker" hreflang="en" aria-current="page">EN</a> · <a href="/es/research/llm-api-pricing-tracker" hreflang="es">ES</a> · <a href="/fr/research/llm-api-pricing-tracker" hreflang="fr">FR</a> · <a href="/de/research/llm-api-pricing-tracker" hreflang="de">DE</a> · <a href="/pt/research/llm-api-pricing-tracker" hreflang="pt">PT</a> · <a href="/ja/research/llm-api-pricing-tracker" hreflang="ja">JA</a></nav>
 
 <h1>LLM API Pricing Tracker: OpenAI, GPT-6 and Claude Prices</h1><p class="updated" style="color:#6B7689;font-size:14px;margin-top:-6px">Updated 22 September 2026 · first published 4 July 2026</p>
-<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. The API attempts validated provider-table refreshes; when a request or validation fails the page retains dated fallback prices. This table is a list-price comparison, not a reconstruction of your bill.</p>
+<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. Haiku 5.5 prices the whole request at higher rates above 100,000 billed input tokens, including cached input and both cache-write categories. The API attempts validated provider-table refreshes; when a request or validation fails the page retains dated fallback prices. This table is a list-price comparison, not a reconstruction of your bill.</p>
 <p>This is API pricing only. ChatGPT and Codex subscriptions are separate monthly plans; see the FAQ below for how they relate.</p>
 
 <div class="hero-stats">
@@ -118,6 +118,19 @@
 <!-- OpenAI -->
 {% include "openai-pricing-rows.njk" %}
 <!-- Anthropic -->
+{% for haiku in pricing.anthropic %}
+{% if haiku.id == 'haiku-5-5' %}
+<tr data-model="{{ haiku.id }}">
+  <td class="provider-cell"><strong>Anthropic</strong></td>
+  <td>{{ haiku.model }}<br><small>Fallback checked {{ haiku.verifiedOn }}</small></td>
+  {% for f in ['input','output','cacheRead','cacheWrite5m'] %}
+  <td class="price-cell official" data-val="{{ haiku[f] }}" data-f="{{ f }}">≤100k: ${{ haiku[f] }}{% if f == 'cacheWrite5m' %} / ${{ haiku.cacheWrite1h }} (5m / 1h){% endif %}<br>&gt;100k: ${{ haiku.longContext[f] }}{% if f == 'cacheWrite5m' %} / ${{ haiku.longContext.cacheWrite1h }} (5m / 1h){% endif %}</td>
+  {% endfor %}
+  <td class="limit-cell official" data-val="{{ haiku.context }}" data-f="context">1M</td>
+  <td>50%</td>
+</tr>
+{% endif %}
+{% endfor %}
 {% for model in pricing.anthropic %}
 {% if model.id == 'opus-5-6' or model.id == 'sonnet-5-6' %}
 <tr data-model="{{ model.id }}">
