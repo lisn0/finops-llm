@@ -10,7 +10,7 @@ const pricing = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', imp
 
 async function render(payload) {
   const elements = Object.fromEntries(['pricingGrid', 'pricingBody', 'lastUpdated'].map(id => [id, { innerHTML: '', textContent: '' }]));
-  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)).replace('{{ pricing.xai | dump | safe }}', JSON.stringify(pricing.xai)), {
+  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.anthropic | dump | safe }}', JSON.stringify(pricing.anthropic)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)).replace('{{ pricing.xai | dump | safe }}', JSON.stringify(pricing.xai)), {
     document: { getElementById: id => elements[id] },
     fetch: async () => ({ ok: !!payload, json: async () => payload }),
   });
@@ -62,4 +62,27 @@ test('tool tracker reports source check and upstream cache Age without claiming 
   }});
   assert.match(el.pricingBody.innerHTML,/Provider table · checked by Worker 2026-12-31T12:00:00\.000Z · reported upstream Age 21590s/);
   assert.match(el.pricingBody.innerHTML,/Baseline fallback · checked 2026-12-31 · checked by Worker .*? · reported upstream Age unknown · request timed out/);
+});
+
+test('both published and hydrated tracker preserve Haiku 5.5 tiers and both write TTLs; old flat rows never overwrite',async()=>{
+  const haiku=pricing.anthropic.find(m=>m.id==='haiku-5-5');
+  for(const payload of [null,{...pricing,providerStatus:{anthropic:{source:'provider_table'}}},{...pricing,anthropic:[{...haiku,longContext:undefined}]}]){
+    const el=await render(payload);
+    const row=el.pricingBody.innerHTML.match(/<tr>\s*<td><strong>Claude Haiku 5\.5<\/strong>[\s\S]*?<\/tr>/)[0];
+    assert.match(row,/≤100k: \$0\.10<br>&gt;100k: \$0\.50/);
+    assert.match(row,/≤100k: \$0\.125 \/ \$0\.20 \(5m \/ 1h\)<br>&gt;100k: \$0\.625 \/ \$1\.00 \(5m \/ 1h\)/);
+    assert.match(el.pricingGrid.innerHTML,/Claude Haiku 5\.5[\s\S]*?≤100k: \$0\.1 \/ \$0\.5<br>&gt;100k: \$0\.5 \/ \$2\.5/);
+  }
+  const script=readFileSync(new URL('../src/assets/pricing-live.js',import.meta.url),'utf8');
+  const cells=['input','output','cacheRead','cacheWrite5m'].map(f=>{
+    const attrs={'data-f':f,'data-val':String(haiku[f])};
+    return {innerHTML:'published',getAttribute:key=>attrs[key],setAttribute:(key,value)=>{attrs[key]=value}};
+  });
+  const row={getAttribute:key=>key==='data-model'?haiku.id:null,querySelector:()=>({textContent:'Anthropic'}),querySelectorAll:()=>cells};
+  const status={textContent:''};
+  runInNewContext(script,{document:{querySelectorAll:selector=>selector==='tr[data-model]'?[row]:[],querySelector:()=>row,getElementById:()=>status},fetch:async()=>({ok:true,json:async()=>({anthropic:[haiku],providerStatus:{anthropic:{source:'provider_table'}}})})});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(cells[0].innerHTML,/≤100k: \$0\.10<br>&gt;100k: \$0\.50/);
+  assert.match(cells[3].innerHTML,/≤100k: \$0\.125 \/ \$0\.20 \(5m \/ 1h\)<br>&gt;100k: \$0\.625 \/ \$1\.00 \(5m \/ 1h\)/);
+  assert.match(status.textContent,/Anthropic: provider table/);
 });

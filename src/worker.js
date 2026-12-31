@@ -426,6 +426,7 @@ const PRICING_BASELINE = {
 	anthropic: [
 		{ id: 'opus-5-6', model: 'Claude Opus 5.6', input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, context: 1000000, verifiedOn: '2026-12-31' },
 		{ id: 'sonnet-5-6', model: 'Claude Sonnet 5.6', input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4, context: 1000000, verifiedOn: '2026-12-31' },
+		{ id: 'haiku-5-5', model: 'Claude Haiku 5.5', input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite5m: 0.125, cacheWrite1h: 0.2, shortContextLimit: 100000, longContext: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite5m: 0.625, cacheWrite1h: 1 }, context: 1000000, maxOutputTokens: 128000, verifiedOn: '2026-12-31' },
 		{ id: 'fable-5-1', model: 'Claude Fable 5.1', input: 10, output: 50, cacheRead: 0.25, cacheWrite5m: 12.5, cacheWrite1h: 20, context: 1000000 },
 		{ id: 'opus-5-5', model: 'Claude Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, context: 1000000 },
 		{ id: 'opus-5', model: 'Claude Opus 5', input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10, context: 1000000 },
@@ -673,6 +674,17 @@ function validateProvider(models, src) {
 	// Until a deliberate snapshot update accounts for retirement, don't
 	// publish a partial Claude model table missing any verified baseline row.
 	if (src.key === 'anthropic' && !baseline.every(b => models.some(m => m.id === b.id))) return false;
+	if (src.key === 'anthropic') {
+		const haiku = models.find(m => m.id === 'haiku-5-5');
+		const base = baseline.find(m => m.id === 'haiku-5-5');
+		if (!haiku || haiku.shortContextLimit !== 100000 || !haiku.longContext) return false;
+		const valid = rates => src.order.every(f => typeof rates[f] === 'number' && Number.isFinite(rates[f]) && rates[f] > 0) &&
+			rates.cacheRead <= rates.input && rates.input <= rates.output &&
+			Math.abs(rates.cacheWrite5m - rates.input * 1.25) < 1e-8 && Math.abs(rates.cacheWrite1h - rates.input * 2) < 1e-8;
+		if (!valid(haiku) || !valid(haiku.longContext) || !src.order.every(f => haiku.longContext[f] >= haiku[f] &&
+			haiku.longContext[f] <= base.longContext[f] * PRICE_DRIFT_MAX && haiku.longContext[f] >= base.longContext[f] / PRICE_DRIFT_MAX)) return false;
+	}
+
 	if (src.key === 'openai') {
 		if (!baseline.every(b => models.some(m => m.id === b.id))) return false;
 		const fields = src.order;
@@ -756,7 +768,7 @@ function parseOpenAIStandard(document) {
  * descriptions inside the model cell and a two-row header. Other tables
  * (including Batch and Fast mode) must never be treated as standard rates.
  * Fail closed on ambiguous headers, duplicate IDs, or a malformed supported
- * price cell. A tiered row cannot be represented by this single-rate feed.
+ * price cell. Pair only the explicitly supported Haiku 5.5 tiers; unknown tiered models are excluded.
  */
 function parseAnthropicTable(html) {
 	const cellText = value => value.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')
@@ -778,30 +790,46 @@ function parseAnthropicTable(html) {
 	const { rows, order } = candidates[0];
 	const models = [];
 	const seen = new Set();
-	for (const row of rows) {
-		const nameCell = row[order.indexOf('model')] || '';
-		const name = nameCell.match(/^Claude [A-Z][a-z]+ [0-9]+(?:\.[0-9]+)?(?![.0-9])/);
-		if (!name) continue; // section divider or a continuation of a tiered row
-		// Private-use status icons mark restricted/retiring models. A separate
-		// prompt-length rate is not a flat model price (e.g. Haiku 5.5).
-		if (/[\uE000-\uF8FF]/u.test(nameCell) ||
-			row.some(cell => /for prompts (?:up to|over) [\d,]+ tokens/i.test(cell))) continue;
-		if (row.length !== order.length) return [];
-		const id = name[0].toLowerCase().replace(/^claude /, '').replace(/[ .]/g, '-');
-		if (seen.has(id)) return [];
-		seen.add(id);
-		const model = { id, model: name[0] };
-		for (const [i, field] of order.entries()) {
-			if (field === 'model') continue;
-			const price = row[i].match(/^\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok$/);
-			if (!price) return [];
-			model[field] = Number(price[1]);
+	const modelColumn = order.indexOf('model');
+	const priceFields = order.filter(f => f !== 'model');
+	function readRates(row, fields, boundary = '') {
+		if (row.length !== fields.length) return null;
+		const rates = {};
+		for (const [i, field] of fields.entries()) {
+			const expected = field === 'input' ? boundary : '';
+			const price = row[i].match(/^\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok(?: (for prompts (?:up to|over) [\d,]+ tokens))?$/);
+			if (!price || (price[2] || '') !== expected) return null;
+			rates[field] = Number(price[1]);
 		}
-		// Prompt cache writes have explicit standard multipliers. This rejects
-		// a shifted but plausible-looking numeric row.
-		if (Math.abs(model.cacheWrite5m - model.input * 1.25) > 1e-8 ||
-			Math.abs(model.cacheWrite1h - model.input * 2) > 1e-8) return [];
-		models.push(model);
+		if (Math.abs(rates.cacheWrite5m - rates.input * 1.25) > 1e-8 ||
+			Math.abs(rates.cacheWrite1h - rates.input * 2) > 1e-8) return null;
+		return rates;
+	}
+	for (let index = 0; index < rows.length; index++) {
+		const row = rows[index];
+		const nameCell = row[modelColumn] || '';
+		const name = nameCell.match(/^Claude [A-Z][a-z]+ [0-9]+(?:\.[0-9]+)?(?![.0-9])/);
+		if (!name) continue;
+		if (/[\uE000-\uF8FF]/u.test(nameCell)) continue;
+		const id = name[0].toLowerCase().replace(/^claude /, '').replace(/[ .]/g, '-');
+		// Pair the explicitly labeled short and long rows, never interpret
+		// a single cheaper tier as a flat model price or infer a missing tier.
+		if (id === 'haiku-5-5') {
+			if (seen.has(id) || row.length !== order.length) return [];
+			const short = readRates(row.filter((_,i) => i !== modelColumn), priceFields, 'for prompts up to 100,000 tokens');
+			const long = readRates(rows[index + 1] || [], priceFields, 'for prompts over 100,000 tokens');
+			if (!short || !long || rows[index + 2]?.some(cell => /for prompts over 100,000 tokens/i.test(cell))) return [];
+			seen.add(id);
+			models.push({ id, model: name[0], ...short, shortContextLimit: 100000, longContext: long });
+			index++;
+			continue;
+		}
+		if (row.some(cell => /for prompts (?:up to|over) [\d,]+ tokens/i.test(cell))) continue;
+		if (seen.has(id) || row.length !== order.length) return [];
+		seen.add(id);
+		const rates = readRates(row.filter((_,i) => i !== modelColumn), priceFields);
+		if (!rates) return [];
+		models.push({ id, model: name[0], ...rates });
 	}
 	return models;
 }
