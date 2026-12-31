@@ -3,8 +3,8 @@
   "permalink": "research/llm-api-pricing-tracker.html",
   "lang": "en",
   "head": {
-    "title": "OpenAI & Claude API Pricing Tracker (Live) · FinOps LLM",
-    "description": "OpenAI API pricing and Claude API pricing side by side: GPT-6, GPT-5.6, Opus 5.5, Fable 5.1 and Sonnet 5 per 1M tokens, refreshed live from provider pages.",
+    "title": "OpenAI & Claude API Pricing Tracker · FinOps LLM",
+    "description": "Compare OpenAI GPT-6 and Claude Opus 5.6, Sonnet 5.6 API rates per million tokens, with provider-table refreshes and dated fallback rates.",
     "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
     "canonical": "https://finopsllm.com/research/llm-api-pricing-tracker",
     "article": {
@@ -34,7 +34,7 @@
       },
       {
         "q": "How often are these prices updated?",
-        "a": "The OpenAI and Anthropic rows are read from each provider's published pricing page and are never more than six hours old. New models either provider lists are added automatically. If a page fails our sanity checks, the table falls back to the last verified prices rather than showing a guess."
+        "a": "The API attempts provider-table refreshes through a six-hour upstream cache. This is not a freshness guarantee: a failed request or validation leaves dated fallback prices in place. Check the provider before budgeting."
       }
     ],
     "style": "body{font-family:Inter,system-ui,sans-serif;margin:0;background:#0A0F1A;color:#E6EAF2;line-height:1.68}\n.wrap{max-width:1100px;margin:0 auto;padding:56px 24px}\na{color:#7AAFFF}p,li{color:#B6C0D2}h1{line-height:1.08}h2{margin-top:34px}\n.langsw{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;color:#647289;margin:0 0 26px}\n.langsw a{text-decoration:none}.langsw a[aria-current]{color:#E6EAF2;font-weight:600}\n\n/* Hero stats */\n.hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:16px;margin:28px 0 36px}\n.hero-stat{background:#101726;border:1px solid #1E2A3F;border-radius:10px;padding:18px 16px;text-align:center}\n.hero-stat .num{font-size:2rem;font-weight:700;color:#7AAFFF;display:block}\n.hero-stat .lbl{font-size:.82rem;color:#647289;margin-top:4px}\n\n/* Badges */\n.badge-row{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 32px;list-style:none;padding:0}\n.badge-row li{background:#101726;border:1px solid #1E2A3F;border-radius:8px;padding:8px 14px;font-size:.85rem;color:#B6C0D2}\n\n/* Methodology */\n.method-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:20px 0 32px}\n.method-card{background:#101726;border:1px solid #1E2A3F;border-radius:10px;padding:18px}\n.method-card h3{font-size:.95rem;color:#E6EAF2;margin:0 0 8px}\n.method-card p{font-size:.85rem;margin:0}\n\n/* Update feed */\n.feed-item{border-left:3px solid #7AAFFF;padding:12px 0 12px 16px;margin:0 0 4px}\n.feed-item .feed-date{font-size:.78rem;color:#647289;font-family:'JetBrains Mono',monospace}\n.feed-item h3{font-size:.95rem;margin:4px 0 4px;color:#E6EAF2}\n.feed-item p{font-size:.85rem;margin:0}\n\n/* Table */\n.table-wrap{overflow-x:auto;margin:0 0 32px;-webkit-overflow-scrolling:touch}\ntable{border-collapse:collapse;width:100%;font-size:.82rem;white-space:nowrap}\nth,td{border:1px solid #1E2A3F;padding:8px 10px;text-align:left;color:#B6C0D2}\nth{color:#E6EAF2;background:#101726;cursor:pointer;position:sticky;top:0;user-select:none}\nth:hover{background:#162035}\nth .sort-arrow{font-size:.7rem;margin-left:4px;opacity:.4}\nth.sorted .sort-arrow{opacity:1;color:#7AAFFF}\ntd.provider-cell{white-space:normal;min-width:140px}\ntd.price-cell{text-align:right;font-variant-numeric:tabular-nums}\ntd.limit-cell{text-align:right;font-variant-numeric:tabular-nums;min-width:55px}\ntd.model-cell{font-size:.78rem}\ntr:hover{background:rgba(122,175,255,.04)}\n\n/* Gray for estimated values */\n.est{color:#647289}\n.official{color:#B6C0D2}\n\n/* Referral links */\n.ref-link{font-size:.75rem;color:#7AAFFF;text-decoration:none;border-bottom:1px dotted rgba(122,175,255,.3)}\n.ref-link:hover{border-bottom-color:#7AAFFF}\n\n/* Footnotes */\n.footnotes{font-size:.8rem;color:#64748b;margin:16px 0 0}\n.footnotes p{margin:6px 0}\n\n/* Guide */\n.guide-section{background:#101726;border:1px solid #1E2A3F;border-radius:10px;padding:24px;margin:12px 0}\n.guide-section h3{color:#E6EAF2;margin:0 0 10px;font-size:1rem}\n\n/* Responsive */\n@media(max-width:700px){\n  .hero-stats{grid-template-columns:repeat(2,1fr)}\n  table{font-size:.75rem}\n  th,td{padding:6px 7px}\n}",
@@ -59,14 +59,14 @@
 <nav class="langsw" aria-label="Language"><a href="/research/llm-api-pricing-tracker" hreflang="en" aria-current="page">EN</a> · <a href="/es/research/llm-api-pricing-tracker" hreflang="es">ES</a> · <a href="/fr/research/llm-api-pricing-tracker" hreflang="fr">FR</a> · <a href="/de/research/llm-api-pricing-tracker" hreflang="de">DE</a> · <a href="/pt/research/llm-api-pricing-tracker" hreflang="pt">PT</a> · <a href="/ja/research/llm-api-pricing-tracker" hreflang="ja">JA</a></nav>
 
 <h1>LLM API Pricing Tracker: OpenAI, GPT-6 and Claude Prices</h1><p class="updated" style="color:#6B7689;font-size:14px;margin-top:-6px">Updated 22 September 2026 · first published 4 July 2026</p>
-<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. The OpenAI and Anthropic rows are refreshed live from each provider's own pricing page, so GPT pricing and Claude pricing here match what you are billed, and new models show up as soon as they are listed.</p>
+<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. The API attempts validated provider-table refreshes; when a request or validation fails the page retains dated fallback prices. This table is a list-price comparison, not a reconstruction of your bill.</p>
 <p>This is API pricing only. ChatGPT and Codex subscriptions are separate monthly plans; see the FAQ below for how they relate.</p>
 
 <div class="hero-stats">
   <div class="hero-stat"><span class="num">12+</span><span class="lbl">Providers tracked</span></div>
   <div class="hero-stat"><span class="num">25+</span><span class="lbl">Models listed</span></div>
   <div class="hero-stat"><span class="num">6</span><span class="lbl">Price columns</span></div>
-  <div class="hero-stat"><span class="num">Sep 2026</span><span class="lbl">Last updated</span></div>
+  <div class="hero-stat"><span class="num">Sep 2026</span><span class="lbl">Original snapshot</span></div>
 </div>
 
 <ul class="badge-row">
@@ -88,7 +88,7 @@
   <div class="feed-item">
     <span class="feed-date">Sep 22, 2026</span>
     <h3>GPT-6 and Claude Opus 5.5 added; models now discovered automatically</h3>
-    <p>Added GPT-6-Astra ($10/$50), GPT-6-Sol ($2/$10), GPT-6-Luna ($0.10/$0.50) and Claude Opus 5.5 ($4/$20). Dropped GPT-5.6-Terra and GPT-5.6-Luna, which OpenAI no longer lists. Any model OpenAI or Anthropic adds to its pricing page now appears in the table automatically.</p>
+    <p>Added GPT-6-Astra ($10/$50), GPT-6-Sol ($2/$10), GPT-6-Luna ($0.10/$0.50) and Claude Opus 5.5 ($4/$20). Dropped GPT-5.6-Terra and GPT-5.6-Luna, which OpenAI no longer lists. Validated provider-table rows can replace or supplement the dated snapshot.</p>
   </div>
   <div class="feed-item">
     <span class="feed-date">Jul 4, 2026</span>
@@ -98,6 +98,7 @@
 </div>
 
 <h2 id="pricing">Per-Token Pricing Table</h2>
+<p id="pricing-source-summary" role="status">Published snapshot; live refresh is not yet verified. Rows not returned by the API stay at their original snapshot values. Claude 5.6 fallback prices were checked on December 31, 2026 against the <a href="https://platform.claude.com/docs/en/models/opus-5-6/overview">Opus</a> and <a href="https://platform.claude.com/docs/en/models/sonnet-5-6/overview">Sonnet</a> provider specifications.</p>
 
 <div class="table-wrap">
 <table id="pricingTable">
@@ -156,6 +157,20 @@
   <td>50%</td>
 </tr>
 <!-- Anthropic -->
+{% for model in pricing.anthropic %}
+{% if model.id == 'opus-5-6' or model.id == 'sonnet-5-6' %}
+<tr data-model="{{ model.id }}">
+  <td class="provider-cell"><strong>Anthropic</strong></td>
+  <td>{{ model.model }}<br><small>Fallback checked {{ model.verifiedOn }}</small></td>
+  <td class="price-cell official" data-val="{{ model.input }}" data-f="input">${{ model.input }}</td>
+  <td class="price-cell official" data-val="{{ model.output }}" data-f="output">${{ model.output }}</td>
+  <td class="price-cell official" data-val="{{ model.cacheRead }}" data-f="cacheRead">${{ model.cacheRead }}</td>
+  <td class="price-cell official" data-val="{{ model.cacheWrite5m }}" data-f="cacheWrite5m">${{ model.cacheWrite5m }}</td>
+  <td class="limit-cell official" data-val="{{ model.context }}" data-f="context">1M</td>
+  <td>50%</td>
+</tr>
+{% endif %}
+{% endfor %}
 <tr data-model="fable-5-1">
   <td class="provider-cell"><strong>Anthropic</strong></td>
   <td>Claude Fable 5.1</td>
