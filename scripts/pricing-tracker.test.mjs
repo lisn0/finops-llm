@@ -10,7 +10,7 @@ const pricing = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', imp
 
 async function render(payload) {
   const elements = Object.fromEntries(['pricingGrid', 'pricingBody', 'lastUpdated'].map(id => [id, { innerHTML: '', textContent: '' }]));
-  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)), {
+  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)).replace('{{ pricing.xai | dump | safe }}', JSON.stringify(pricing.xai)), {
     document: { getElementById: id => elements[id] },
     fetch: async () => ({ ok: !!payload, json: async () => payload }),
   });

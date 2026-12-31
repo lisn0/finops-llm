@@ -176,7 +176,7 @@
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6 and OpenAI flagship fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens, including cached input, and Long rates on every input and output token above that threshold. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
+  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6, OpenAI flagship and Grok fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens and Long rates above that threshold. For the listed Grok models, Long rates start at 200,000 total input tokens. Both thresholds count cached input, and Long rates apply to all input and output tokens. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -433,14 +433,15 @@ function loadPricing(data, source = 'embedded') {
     const rows = Array.isArray(data[key]) ? data[key] : [];
     // A cached legacy API response can share the September snapshot date but
     // lack the verified tier rates. Do not downgrade an already valid block.
-    if (source === 'live' && key === 'openai') {
-      const known = MODELS.filter(m => m.provider === 'OpenAI' && m.longContext);
-      if (known.length && (!rows.length || !rows.every(m => m && m.shortContextLimit === 272000 &&
-        m.longContext && ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
+    const shortLimit = key === 'openai' ? 272000 : key === 'xai' ? 199999 : null;
+    if (source === 'live' && shortLimit !== null) {
+      const known = MODELS.filter(m => m.provider === PROVIDER_NAMES[key] && m.longContext);
+      if (known.length && (!rows.length || !rows.every(m => m && m.shortContextLimit === shortLimit &&
+        (key !== 'xai' || (Number.isSafeInteger(m.context) && m.context >= 200000)) && m.longContext && ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
         m.longContext.cacheRead <= m.longContext.input && m.longContext.input <= m.longContext.output &&
         m.longContext.input >= m.input && m.longContext.output >= m.output && m.longContext.cacheRead >= m.cacheRead) ||
         !known.every(model => rows.some(m => m && m.id === model.id)))) {
-        models.push(...MODELS.filter(m => m.provider === 'OpenAI'));
+        models.push(...MODELS.filter(m => m.provider === PROVIDER_NAMES[key]));
         return;
       }
     }
@@ -468,16 +469,16 @@ function loadPricing(data, source = 'embedded') {
           : key === 'openai' && ok(m.cacheWrite12h) ? m.cacheWrite12h : null,
         cacheWriteShortTtl: key === 'anthropic' ? '5m' : key === 'openai' ? '30m' : '',
         cacheWriteExtendedTtl: key === 'anthropic' ? '1h' : key === 'openai' ? '12h' : '',
-        shortContextLimit: key === 'openai' ? 272000 : null,
-        longContext: key === 'openai' && m.shortContextLimit === 272000 && m.longContext &&
+        shortContextLimit: shortLimit,
+        longContext: shortLimit !== null && m.shortContextLimit === shortLimit && m.longContext &&
           ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
           m.longContext.cacheRead <= m.longContext.input && m.longContext.input <= m.longContext.output &&
           m.longContext.input >= m.input && m.longContext.output >= m.output &&
           m.longContext.cacheRead >= (ok(m.cacheRead) ? m.cacheRead : 0)
           ? { inputPrice: m.longContext.input, outputPrice: m.longContext.output, cacheReadPrice: m.longContext.cacheRead,
-              cacheWriteShortPrice: ok(m.longContext.cacheWrite30m) ? m.longContext.cacheWrite30m : null,
-              cacheWriteExtendedPrice: ok(m.longContext.cacheWrite12h) ? m.longContext.cacheWrite12h : null } : null,
-        context: key === 'openai' && ok(m.context) ? m.context : null,
+              cacheWriteShortPrice: key === 'openai' && ok(m.longContext.cacheWrite30m) ? m.longContext.cacheWrite30m : null,
+              cacheWriteExtendedPrice: key === 'openai' && ok(m.longContext.cacheWrite12h) ? m.longContext.cacheWrite12h : null } : null,
+        context: shortLimit !== null && ok(m.context) ? m.context : null,
         maxInputTokens: key === 'openai' && ok(m.maxInputTokens) ? m.maxInputTokens : null,
         maxOutputTokens: key === 'openai' && ok(m.maxOutputTokens) ? m.maxOutputTokens : null,
       });
