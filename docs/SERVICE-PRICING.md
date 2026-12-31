@@ -1,0 +1,16 @@
+# Processing-mode price snapshot
+
+The cost calculator uses the live/fallback `pricing.json` feed for Standard, and independently checked first-party API list prices in `src/_data/serviceTierPricing.json` for alternate modes. This snapshot was checked on 2026-12-31. It has 43 model IDs with at least one alternate mode; the visible models still depend on the calculator's Standard feed. Entries for models absent from the feed are not added as speculative availability.
+
+| Provider | Exact public source | Standard / Batch / Flex / Fast / Priority |
+| --- | --- | --- |
+| OpenAI | [Pricing](https://developers.openai.com/api/docs/pricing.md) | 11 / 11 / 8 / 11 / 0 |
+| Anthropic | [Pricing](https://platform.claude.com/docs/en/about-claude/pricing), [Batch](https://platform.claude.com/docs/en/build-with-claude/batch-processing), [Fast availability](https://platform.claude.com/docs/en/build-with-claude/fast-mode#feature-availability) | 15 / 15 / 0 / 2 / 0 |
+| Google Gemini | [Pricing](https://aistudio.google.com/docs/pricing.md) | 10 / 10 / 10 / 0 / 10 |
+| xAI | [Pricing](https://docs.grok.com/developers/pricing) | 7 / 7 / 0 / 0 / 7 |
+
+Prices are USD per million billed text tokens. OpenAI retains all five categories for Short and Long (input over 272,000). Batch and Flex are separate eligibility tables even when their rates match; Fast is the renamed Priority, not Ultrafast. Grok Short applies below 200,000 input tokens, Long applies from 200,000. Its documented Batch discount is 20% and Priority is 2x; Grok Build-only Fast is excluded. Anthropic Batch discounts token charges by 50%, including cache charges under the published multipliers, with best-effort hits; first-party generally available Fast is limited here to Fable 5.2 and Opus 5.5. Partner-only and restricted previews are excluded. Google modes use exact table entries, not a blanket multiplier. Gemini 3.8 Flash and 3.6 Flash include the published January 1 price transition (UTC date convention; provider does not specify a timezone). Google storage charges are not token charges and are excluded.
+
+The calculator reuses the same billed token partition, documented model limits in the Standard feed, and context thresholds in the mode snapshot. Alternate-mode costs and change vs **same-snapshot Standard** are separate from live-feed Standard. CSV exports the selected processing mode, verification date, source URL, exact rate fields, and comparison. An unknown pair or required token-category price is unpriced, never silently replaced with Standard or treated as zero. No estimated processing speed, cash savings at equal quality, access, availability, discounts under contract, region, tool/media charges, or retry/storage costs are implied. Modes are mutually exclusive.
+
+Maintenance: recheck the official tables before changing this file, explicitly remove missing or restricted rows, update the verification date only after checking the whole snapshot, preserve effective-date boundaries and exact model IDs, then run `npm test` and `npm run build`. The current pricing endpoint does **not** refresh this distinct snapshot; the UI and CSV identify it and warn when stale. Never infer unavailable mode/cache rates from promotional or different-model pricing.

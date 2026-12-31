@@ -5,7 +5,7 @@
   "lang": "en",
   "head": {
     "title": "LLM Cost Calculator · Compare Provider Pricing · FinOps LLM",
-    "description": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume.",
+    "description": "Compare Standard, Batch, Flex, Fast and Priority LLM API costs using billed tokens, cache reads and writes, and request volume.",
     "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
     "canonical": "https://finopsllm.com/tools/llm-cost-calculator",
     "openGraph": [
@@ -23,7 +23,7 @@
       },
       {
         "property": "og:description",
-        "content": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume."
+        "content": "Compare Standard, Batch, Flex, Fast and Priority LLM API costs using billed tokens, cache reads and writes, and request volume."
       },
       {
         "property": "og:image",
@@ -53,7 +53,7 @@
       },
       {
         "name": "twitter:description",
-        "content": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume."
+        "content": "Compare Standard, Batch, Flex, Fast and Priority LLM API costs using billed tokens, cache reads and writes, and request volume."
       },
       {
         "name": "twitter:image",
@@ -78,11 +78,22 @@
 ---
 {% extends "shell.njk" %}{% block body %}<div class="eye">FREE TOOL</div>
 <h1 class="page-title">LLM Cost <em>Calculator.</em></h1>
-<p class="lede">Compare estimated API costs for models in our pricing feed. Enter billed tokens, daily request volume and measured cache reads and writes. Compare the same billed token split using each provider’s published rates.</p>
+<p class="lede">Compare estimated API costs for models in our pricing feed. Enter billed tokens, daily request volume, measured cache reads and writes, and processing mode. Compare published rates for the same workload, not model quality or throughput.</p>
 
 <div class="tool-container">
   <div class="input-section">
     <h2>Your workload</h2>
+    <div class="input-group">
+      <label for="serviceMode">Processing mode</label>
+      <select id="serviceMode" aria-describedby="serviceModeHint">
+        <option value="standard" selected>Standard</option>
+        <option value="batch">Batch (asynchronous)</option>
+        <option value="flex">Flex (lower priority)</option>
+        <option value="fast">Fast (premium)</option>
+        <option value="priority">Priority (premium)</option>
+      </select>
+      <span class="hint" id="serviceModeHint">Standard uses the live feed when available, otherwise fallback prices. Other modes use independently checked model-specific prices; unlisted combinations remain unpriced.</span>
+    </div>
     
     <div class="input-group">
       <label for="inputTokens">Input tokens per request</label>
@@ -152,7 +163,7 @@
     </div>
     <div class="estimate-export">
       <button id="exportEstimate" type="button" disabled aria-describedby="estimateExportHelp">Download estimate CSV</button>
-      <p id="estimateExportHelp">Includes token split, provider TTLs, selected rates, price tier, and pricing date. The calculator does not upload the estimate.</p>
+      <p id="estimateExportHelp">Includes token split, provider TTLs, processing mode, selected rates, price tier, and pricing date. The calculator does not upload the estimate.</p>
     </div>
     <p id="pricingWarning" class="pricing-warning" hidden></p>
     <p id="pricingCoverage">Rates shown from the embedded snapshot until provider data loads.</p>
@@ -168,15 +179,23 @@
 <li><strong>Reasoning tokens.</strong> For models that reason before answering, the billed output exceeds the visible response, sometimes by several times. Enter measured output tokens rather than expected answer length.</li>
 <li><strong>Traffic shape.</strong> Cost distributions have long tails — a small share of requests with large contexts often drives most of the bill. A single average request understates that; run the calculator once at your median and once at your p95 to see the spread.</li>
 <li><strong>Google rates.</strong> The December 31, 2026 Standard text snapshot includes the documented Gemini 3.8 and 3.6 Flash price change on January 1, 2027, applied using the UTC calendar date (Google does not specify a timezone). Cache storage and audio prices are separate. <a href="https://aistudio.google.com/docs/pricing#gemini-3.8-flash">Check official Google prices</a>.</li>
-<li><strong>Discounts and batch pricing.</strong> Committed-use terms and batch endpoints change the effective rate substantially for eligible work, and neither is reflected in list prices.</li>
+<li><strong>Discounts and batch pricing.</strong> The calculator supports only separately verified service-mode list prices. Committed-use contracts, regional surcharges, provisioned capacity and other discounts are excluded.</li>
 </ul>
+<h2>Choosing a processing mode</h2>
+<p>Standard rates come from the pricing feed. Batch, Flex, Fast and Priority use a separate <strong>December 31, 2026</strong> public-price snapshot for exact supported model/mode pairs. Their monthly differences are measured against the same snapshot's Standard prices, not an updated live feed with a different date. Missing combinations are unpriced. Google’s published January 1 Flash transitions use the UTC calendar date; hourly storage is excluded.</p>
+<ul>
+<li><strong>Batch:</strong> queued asynchronous work, not an interactive latency commitment. <a href="https://developers.openai.com/api/docs/guides/batch">OpenAI</a> targets a 24-hour completion window, <a href="https://platform.claude.com/docs/en/build-with-claude/batch-processing">Anthropic</a> batches can expire after 24 hours, and <a href="https://docs.grok.com/developers/pricing">Grok</a> reports most complete within 24 hours. Actual queue delays and limits vary; cache hits in batches are best-effort.</li>
+<li><strong>Flex:</strong> discounted capacity can be slower or unavailable; not every model supports it. <a href="https://developers.openai.com/api/docs/guides/flex-processing">OpenAI Flex</a> is not available on GPT-6.3 Astra, GPT-6.2 Astra or GPT-6.2 Sol.</li>
+<li><strong>Fast / Priority:</strong> higher-priced processing when actually granted. OpenAI renamed Priority to Fast; Grok API Priority is not Grok Build Fast. Anthropic Fast prices here apply only to generally available first-party Claude API models (Fable 5.2 and Opus 5.5), not partner-only Opus 5.6 or research-preview Opus 5. Check the returned service tier, eligibility and provider conditions. No response-time or quality guarantee is assumed.</li>
+</ul>
+<p>Provider rates: <a href="https://developers.openai.com/api/docs/pricing">OpenAI</a> · <a href="https://platform.claude.com/docs/en/about-claude/pricing">Anthropic</a> · <a href="https://aistudio.google.com/docs/pricing">Google</a> · <a href="https://docs.grok.com/developers/pricing">Grok</a>. DeepSeek alternative service modes are not priced in this snapshot; its peak/off-peak pricing is separate.</p>
 <h2>How to enter cached input</h2>
 <p>Use measured billed input categories, not a guessed cache-hit target. Reads, short-lived writes, extended-lived writes and uncached input are mutually exclusive. Their shares may total up to 100%; the remaining tokens are uncached. Whole-token counts are rounded in read, short-write, extended-write order, capped at the total input. The displayed split is exactly what is billed in this estimate.</p>
 <p>The calculator supports both write TTLs for <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> (5 minutes and 1 hour) and <a href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI</a> (30 minutes and 12 hours). The TTLs are different: the same write share is not a guarantee of the same cache retention. Models without a published rate for a requested billed category are marked unpriced, rather than assigned a zero or guessed rate. The estimate does not infer cache hits from TTLs, simulate cache retention, or include separate cache storage charges.</p>
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6, OpenAI flagship and Grok fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens and Long rates above that threshold. For the listed Grok models, Long rates start at 200,000 total input tokens. Both thresholds count cached input, and Long rates apply to all input and output tokens. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
+  <p>Standard prices are list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6, OpenAI flagship and Grok fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens and Long rates above that threshold. For the listed Grok models, Long rates start at 200,000 total input tokens. Both thresholds count cached input, and Long rates apply to all input and output tokens. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -231,7 +250,7 @@
   letter-spacing: 0.05em;
 }
 
-.input-group input {
+.input-group input, .input-group select {
   width: 100%;
   padding: 10px 12px;
   background: #0d1117;
@@ -245,8 +264,8 @@
 .cache-write-settings legend { color: #e6edf3; font-weight: 600; padding: 0 6px; font-size: 13px; }
 .cache-write-settings .input-group:last-child { margin-bottom: 0; }
 .cache-token-split { margin: 16px 0 0; padding: 10px 12px; background: #0d1117; border-radius: 6px; color: #e6edf3; font-size: 13px; overflow-wrap: anywhere; }
-.input-group input { box-sizing: border-box; }
-.input-group input:focus {
+.input-group input, .input-group select { box-sizing: border-box; }
+.input-group input:focus, .input-group select:focus {
   outline: none;
   border-color: #5eead4;
 }
@@ -346,10 +365,22 @@
 <script>
 // Same source as the pricing tracker: src/_data/pricing.json baked in at build
 // time, then replaced by /api/pricing if the Worker has a valid fresher copy.
+const SERVICE_PRICING = {{ serviceTierPricing | dump | safe }};
+const SERVICE_MODES = {
+  standard: 'Standard', batch: 'Batch', flex: 'Flex', fast: 'Fast', priority: 'Priority',
+};
+const SERVICE_HINTS = {
+  standard: 'Standard uses the live feed when available, otherwise fallback prices. Other modes use independently checked model-specific prices.',
+  batch: 'Queued asynchronous requests, not immediate responses. Confirm completion windows and eligibility. Best-effort cache hits.',
+  flex: 'Discounted capacity may be slower or unavailable. Model availability varies.',
+  fast: 'Premium Fast mode where publicly listed; do not assume speed or access.',
+  priority: 'Premium Priority mode where publicly listed and actually granted; no latency guarantee.',
+};
 const PROVIDER_NAMES = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", deepseek: "DeepSeek" };
 let MODELS = [];
 let pricingDate = '';
 let pricingSource = 'embedded';
+let standardCoverage = '';
 let estimate = null;
 const exportButton = document.getElementById('exportEstimate');
 const pricingWarning = document.getElementById('pricingWarning');
@@ -362,8 +393,8 @@ function validDate(value) {
     new Date(timestamp).toISOString().slice(0, 10) === value ? value : '';
 }
 
-function pricingNeedsReview() {
-  return !pricingDate || Date.now() - Date.parse(pricingDate + 'T00:00:00Z') > 30 * 24 * 60 * 60 * 1000;
+function pricingNeedsReview(date = pricingDate) {
+  return !date || Date.now() - Date.parse(date + 'T00:00:00Z') > 30 * 24 * 60 * 60 * 1000;
 }
 
 function escapeHtml(value) {
@@ -385,19 +416,22 @@ function estimateCsv(snapshot) {
     'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source', 'row_verified_on', 'pricing_tier', 'short_context_input_limit', 'estimate_status',
     'cache_write_short_pct', 'cache_write_extended_pct', 'uncached_input_tokens_per_request',
     'cache_read_tokens_per_request', 'cache_write_short_tokens_per_request', 'cache_write_extended_tokens_per_request',
-    'cache_write_short_ttl', 'cache_write_extended_ttl', 'cache_write_short_usd_per_million', 'cache_write_extended_usd_per_million'
+    'cache_write_short_ttl', 'cache_write_extended_ttl', 'cache_write_short_usd_per_million', 'cache_write_extended_usd_per_million',
+    'service_mode', 'rate_source_url', 'reference_standard_monthly_usd', 'monthly_change_vs_reference_standard_usd', 'reference_standard_verified_on', 'scheduled_rate_effective_from'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
     snapshot.inputTokens, snapshot.outputTokens, snapshot.requestsPerDay, snapshot.cacheHitRate,
     r.unavailableReason ? '' : r.inputPrice, r.unavailableReason ? '' : r.outputPrice, r.unavailableReason || r.cacheReadPrice === null ? '' : r.cacheReadPrice,
     r.unavailableReason ? '' : r.costPer1K, r.unavailableReason ? '' : r.dailyCost, r.unavailableReason ? '' : r.monthlyCost, 30,
-    'USD list-price estimate; excludes separate cache storage charges, unsupported long-context rates, retries, volume discounts and batch pricing; provider write TTLs differ. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown', r.priceTier, r.shortContextLimit || '', r.unavailableReason || 'estimated',
+    'USD list-price estimate; excludes separate cache storage charges, unsupported long-context rates, retries, contract discounts and regional surcharges; provider write TTLs differ. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown', r.priceTier, r.shortContextLimit || '', r.unavailableReason || 'estimated',
     snapshot.cacheWriteShortRate, snapshot.cacheWriteExtendedRate, snapshot.split.uncached,
     snapshot.split.read, snapshot.split.shortWrite, snapshot.split.extendedWrite,
     r.cacheWriteShortTtl || '', r.cacheWriteExtendedTtl || '',
     r.unavailableReason || r.cacheWriteShortPrice === null ? '' : r.cacheWriteShortPrice,
-    r.unavailableReason || r.cacheWriteExtendedPrice === null ? '' : r.cacheWriteExtendedPrice
+    r.unavailableReason || r.cacheWriteExtendedPrice === null ? '' : r.cacheWriteExtendedPrice,
+    snapshot.serviceMode, r.rateSourceUrl || '',
+    r.referenceStandardMonthly ?? '', r.changeVsStandardMonthly ?? '', r.referenceStandardMonthly !== undefined ? SERVICE_PRICING.verifiedOn : '', r.rateEffectiveFrom || ''
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -455,6 +489,9 @@ function loadPricing(data, source = 'embedded') {
       models.push({
         // OpenAI entries carry raw ids ("gpt-6-sol"); render them as "GPT-6 Sol".
         id: m.id,
+        providerKey: key,
+        rateSourceUrl: typeof data.providerStatus?.[key]?.sourceUrl === 'string' ? data.providerStatus[key].sourceUrl : (SERVICE_PRICING.providers[key]?.sourceUrl || ''),
+        rateEffectiveFrom: key === 'google' && m.nextRates && m.input === m.nextRates.input && validDate(m.nextRates.effectiveFrom) && new Date(Date.now()).toISOString().slice(0, 10) >= m.nextRates.effectiveFrom ? m.nextRates.effectiveFrom : '',
         name: String(m.model).replace(/^gpt-([\d.]+)-?(.*)$/, (_, v, rest) =>
           "GPT-" + v + rest.split("-").map(w => w ? " " + w[0].toUpperCase() + w.slice(1) : "").join("")),
         provider: PROVIDER_NAMES[key],
@@ -499,11 +536,7 @@ function loadPricing(data, source = 'embedded') {
     const names = coverage.filter(([, rateSource]) => rateSource === value).map(([name]) => name);
     return names.length ? label + ': ' + names.join(', ') : '';
   }).filter(Boolean);
-  pricingCoverage.textContent = groups.join(' · ') + '.';
-  pricingWarning.hidden = !pricingNeedsReview();
-  pricingWarning.textContent = pricingDate
-    ? 'The published snapshot date is over 30 days old. Check current provider rates before budgeting.'
-    : 'Pricing snapshot is undated. Check current provider rates before budgeting.';
+  standardCoverage = groups.join(' · ') + '.';
   return true;
 }
 
@@ -542,6 +575,41 @@ function costOf(model, split, outputTokens) {
     outputTokens * model.outputPrice) / 1000000;
 }
 
+function serviceSnapshotModel(model, mode) {
+  const provider = SERVICE_PRICING.providers[model.providerKey];
+  const entry = provider?.models[model.id];
+  const raw = entry?.modes[mode];
+  const source = { rateSource: 'verified service-mode snapshot', verifiedOn: validDate(SERVICE_PRICING.verifiedOn), rateSourceUrl: provider?.sourceUrl || '' };
+  if (!raw) return { ...model, ...source, rateSource: 'service-mode rate unavailable', verifiedOn: '', unavailableReason: SERVICE_MODES[mode] + ' rate unavailable for this model' };
+  const ok = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const convert = r => ({
+    inputPrice: r.input, outputPrice: r.output,
+    cacheReadPrice: ok(r.cacheRead) ? r.cacheRead : null,
+    cacheWriteShortPrice: ok(r.cacheWriteShort) ? r.cacheWriteShort : null,
+    cacheWriteExtendedPrice: ok(r.cacheWriteExtended) ? r.cacheWriteExtended : null,
+  });
+  const selected = model.providerKey === 'google' ? applyGoogleRateDate(raw) : raw;
+  if (!source.verifiedOn || !ok(selected.input) || !ok(selected.output)) return { ...model, ...source, unavailableReason: 'Service-mode rate unavailable' };
+  return {
+    ...model, ...source, ...convert(selected),
+    rateEffectiveFrom: selected !== raw ? raw.nextRates.effectiveFrom : '',
+    shortContextLimit: entry.shortContextLimit ?? null,
+    longContext: selected.longContext && ok(selected.longContext.input) && ok(selected.longContext.output) ? convert(selected.longContext) : null,
+  };
+}
+
+function updateModeStatus(mode) {
+  const date = mode === 'standard' ? pricingDate : validDate(SERVICE_PRICING.verifiedOn);
+  document.getElementById('serviceModeHint').textContent = SERVICE_HINTS[mode] || 'Unknown processing mode.';
+  pricingCoverage.textContent = mode === 'standard' ? standardCoverage :
+    'Verified ' + (SERVICE_MODES[mode] || 'service-mode') + ' snapshot checked ' + (date || 'unknown') + '; comparison uses same-snapshot Standard. Unlisted pairs are not priced.';
+  pricingWarning.hidden = !pricingNeedsReview(date);
+  pricingWarning.textContent = date
+    ? 'The published snapshot date is over 30 days old. Check current provider rates before budgeting.'
+    : 'Pricing snapshot is undated. Check current provider rates before budgeting.';
+  return date;
+}
+
 function selectRates(model, inputTokens, outputTokens) {
   const long = model.shortContextLimit !== null && inputTokens > model.shortContextLimit;
   const priceTier = model.shortContextLimit === null ? 'standard' : long ? 'long' : 'short';
@@ -573,6 +641,8 @@ function readPercent(id) {
 }
 
 function calculateCosts() {
+  const serviceMode = document.getElementById('serviceMode').value;
+  const modeDate = updateModeStatus(serviceMode);
   const inputTokens = readWholeNumber('inputTokens', 0);
   const outputTokens = readWholeNumber('outputTokens', 0);
   const requestsPerDay = readWholeNumber('requestsPerDay', 1);
@@ -588,7 +658,7 @@ function calculateCosts() {
   estimate = null;
   exportButton.disabled = true;
 
-  const error = inputTokens === null || outputTokens === null || requestsPerDay === null
+  const error = !Object.hasOwn(SERVICE_MODES, serviceMode) ? 'Choose a supported processing mode.' : inputTokens === null || outputTokens === null || requestsPerDay === null
     ? 'Enter whole numbers: non-negative token counts and at least one request per day.'
     : badCacheShares
       ? 'Enter cache percentages from 0 to 100%; reads and both write shares together must not exceed 100%.'
@@ -607,7 +677,10 @@ function calculateCosts() {
   const split = splitCacheTokens(inputTokens, cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate);
   tokenSplit.textContent = [split.uncached.toLocaleString('en-US') + ' uncached', split.read.toLocaleString('en-US') + ' cached read',
     split.shortWrite.toLocaleString('en-US') + ' short write', split.extendedWrite.toLocaleString('en-US') + ' extended write'].join(' · ');
-  const allRows = MODELS.map(model => selectRates(model, inputTokens, outputTokens)).map(model => {
+  const allRows = MODELS.map(model => {
+    const chosen = serviceMode === 'standard' ? model : serviceSnapshotModel(model, serviceMode);
+    return chosen.unavailableReason ? { ...chosen, priceTier: 'unpriced' } : selectRates(chosen, inputTokens, outputTokens);
+  }).map(model => {
     if (model.unavailableReason) return model;
     const unavailableReason = cacheRateIssue(model, split);
     if (unavailableReason) return { ...model, unavailableReason };
@@ -615,8 +688,18 @@ function calculateCosts() {
     const costPer1K = costPerRequest * 1000;
     const dailyCost = costPerRequest * requestsPerDay;
     const monthlyCost = dailyCost * 30;
-    
+    let reference = {};
+    if (serviceMode !== 'standard') {
+      const std = serviceSnapshotModel(model, 'standard');
+      const referenceRates = std.unavailableReason ? std : selectRates(std, inputTokens, outputTokens);
+      if (!referenceRates.unavailableReason && !cacheRateIssue(referenceRates, split)) {
+        const referenceStandardMonthly = costOf(referenceRates, split, outputTokens) * requestsPerDay * 30;
+        if (Number.isFinite(referenceStandardMonthly)) reference = { referenceStandardMonthly, changeVsStandardMonthly: monthlyCost - referenceStandardMonthly };
+      }
+    }
+
     return {
+      ...reference,
       ...model,
       costPerRequest,
       costPer1K,
@@ -641,8 +724,8 @@ function calculateCosts() {
     summary._renderTimer = setTimeout(() => { summary.textContent = 'No model can be priced for this workload with the available rates.'; }, 500);
     return;
   }
-  estimate = { results: [...results, ...unavailable], inputTokens, outputTokens, requestsPerDay, cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate, split, pricingDate, pricingSource,
-    pricingAgeStatus: pricingNeedsReview() ? (pricingDate ? 'over 30 days old' : 'undated') : 'within 30 days' };
+  estimate = { results: [...results, ...unavailable], inputTokens, outputTokens, requestsPerDay, cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate, split, serviceMode, pricingDate: modeDate, pricingSource: serviceMode === 'standard' ? pricingSource : 'service-mode snapshot',
+    pricingAgeStatus: pricingNeedsReview(modeDate) ? (modeDate ? 'over 30 days old' : 'undated') : 'within 30 days' };
   exportButton.disabled = false;
   
   // A relative percentage is undefined when the least expensive option costs $0.
@@ -651,14 +734,17 @@ function calculateCosts() {
     const vsCheapest = cheapest > 0 ? ((r.monthlyCost / cheapest - 1) * 100).toFixed(0) : null;
     const isCheapest = i === 0;
     const isExpensive = i >= results.length - 3;
+    const comparison = r.referenceStandardMonthly === undefined ? '' : '<br><small>' +
+      (r.changeVsStandardMonthly < 0 ? '−$' : r.changeVsStandardMonthly > 0 ? '+$' : '$') +
+      Math.abs(r.changeVsStandardMonthly).toFixed(2) + ' vs dated Standard ($' + r.referenceStandardMonthly.toFixed(2) + ')</small>';
     
     return `
       <tr>
-        <td><strong>${escapeHtml(r.name)}</strong>${r.verifiedOn ? '<br><small>Fallback checked ' + escapeHtml(r.verifiedOn) + '</small>' : ''}</td>
-        <td>${r.provider}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates</small>' : ''}${split.shortWrite || split.extendedWrite ? '<br><small>Write TTL: ' + [split.shortWrite && r.cacheWriteShortTtl, split.extendedWrite && r.cacheWriteExtendedTtl].filter(Boolean).join(' / ') + '</small>' : ''}</td>
+        <td><strong>${escapeHtml(r.name)}</strong>${r.verifiedOn ? '<br><small>' + (serviceMode === 'standard' ? 'Fallback checked ' : 'Mode verified ') + escapeHtml(r.verifiedOn) + '</small>' : ''}${r.rateEffectiveFrom ? '<br><small>Rates effective ' + escapeHtml(r.rateEffectiveFrom) + ' (UTC)</small>' : ''}</td>
+        <td>${r.provider}${serviceMode === 'standard' ? '' : '<br><small>' + SERVICE_MODES[serviceMode] + '</small>'}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates</small>' : ''}${split.shortWrite || split.extendedWrite ? '<br><small>Write TTL: ' + [split.shortWrite && r.cacheWriteShortTtl, split.extendedWrite && r.cacheWriteExtendedTtl].filter(Boolean).join(' / ') + '</small>' : ''}</td>
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
-        <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}</td>
+        <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}${comparison}</td>
         <td>${isCheapest || vsCheapest === null ? '—' : `+${vsCheapest}%`}</td>
       </tr>
     `;
@@ -679,6 +765,7 @@ function calculateCosts() {
   summary._renderTimer = setTimeout(() => {
     summary.innerHTML = `
     ${unavailable.length ? '<strong>' + unavailable.length + ' model(s) not priced for this workload; excluded from rankings.</strong><br>' : ''}
+    ${serviceMode !== 'standard' ? '<strong>' + SERVICE_MODES[serviceMode] + ' mode:</strong> independently verified snapshot; no latency or quality guarantee.<br>' : ''}
     <strong>Lowest estimated cost:</strong> ${escapeHtml(best.name)} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
     <strong>Highest estimated cost:</strong> ${escapeHtml(worst.name)} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
     <strong>Spread:</strong> $${savings.toFixed(0)}/month${relativeSpread}.<br><br>
@@ -688,6 +775,7 @@ function calculateCosts() {
 }
 
 // Attach listeners
+document.getElementById('serviceMode').addEventListener('change', calculateCosts);
 document.querySelectorAll('input').forEach(input => {
   input.addEventListener('input', calculateCosts);
 });
