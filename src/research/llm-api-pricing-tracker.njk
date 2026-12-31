@@ -59,7 +59,7 @@
 <nav class="langsw" aria-label="Language"><a href="/research/llm-api-pricing-tracker" hreflang="en" aria-current="page">EN</a> · <a href="/es/research/llm-api-pricing-tracker" hreflang="es">ES</a> · <a href="/fr/research/llm-api-pricing-tracker" hreflang="fr">FR</a> · <a href="/de/research/llm-api-pricing-tracker" hreflang="de">DE</a> · <a href="/pt/research/llm-api-pricing-tracker" hreflang="pt">PT</a> · <a href="/ja/research/llm-api-pricing-tracker" hreflang="ja">JA</a></nav>
 
 <h1>LLM API Pricing Tracker: OpenAI, GPT-6 and Claude Prices</h1><p class="updated" style="color:#6B7689;font-size:14px;margin-top:-6px">Updated 22 September 2026 · first published 4 July 2026</p>
-<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. Haiku 5.5 prices the whole request at higher rates above 100,000 billed input tokens, including cached input and both cache-write categories. The API attempts validated provider-table refreshes; when a request or validation fails the page retains dated fallback prices. This table is a list-price comparison, not a reconstruction of your bill.</p>
+<p>OpenAI API pricing and Claude API pricing in one normalised table: input, output, cache read/write, context windows and batch discounts per 1 million tokens. Gemini 4 Standard implicit cache creation costs ordinary input until January 12, 2027, then 1.25× input with a default minimum 5-minute TTL (UTC convention). Batch stays at ordinary input. <a href="https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes">Google caching policy</a>. Haiku 5.5 prices the whole request at higher rates above 100,000 billed input tokens, including cached input and both cache-write categories. The API attempts validated provider-table refreshes; when a request or validation fails the page retains dated fallback prices. This table is a list-price comparison, not a reconstruction of your bill.</p>
 <p>This is API pricing only. ChatGPT and Codex subscriptions are separate monthly plans; see the FAQ below for how they relate.</p>
 
 <div class="hero-stats">
@@ -223,7 +223,11 @@
   <td>{{ m.model }}{% if m.verifiedOn %}<br><small>Fallback checked {{ m.verifiedOn }}</small>{% endif %}</td>
   {%- for f in ['input', 'output', 'cacheRead', 'cacheWrite5m'] %}
   {%- set v = m[f] %}
+  {% if key == 'google' and f == 'cacheWrite5m' and m.id in pricing.googleCacheWritePolicy.modelIds %}
+  <td class="price-cell official" data-f="cacheWriteShort" data-val="{{ m.input }}" data-gemini-write-base="{{ m.input }}" data-gemini-write-next="{{ m.input * pricing.googleCacheWritePolicy.writeMultiplier }}" data-gemini-write-multiplier="{{ pricing.googleCacheWritePolicy.writeMultiplier }}" data-gemini-write-effective="{{ pricing.googleCacheWritePolicy.effectiveFrom }}">Through Jan 11: ${{ m.input }}<br>From Jan 12: ${{ m.input * pricing.googleCacheWritePolicy.writeMultiplier }} (5m min, implicit)</td>
+  {% else %}
   <td class="price-cell official" data-f="{{ f }}"{% if m.nextRates and m.nextRates[f] is number %} data-next-val="{{ m.nextRates[f] }}"{% endif %}{% if v is number %} data-val="{{ v }}">{% if key == 'xai' and m.longContext and m.longContext[f] is number %}&lt;200k: ${{ v }}<br>≥200k: ${{ m.longContext[f] }}{% else %}${{ v.toFixed(2) if (v * 100) | round == v * 100 else v }}{% endif %}{% else %}>—{% endif %}</td>
+  {% endif %}
   {%- endfor %}
   <td class="limit-cell official" data-f="context"{% if m.context %} data-val="{{ m.context }}">{{ (m.context / 1000000) ~ 'M' if m.context >= 1000000 else (m.context / 1000) ~ 'K' }}{% else %}>—{% endif %}</td>
   <td>{{ batch }}</td>

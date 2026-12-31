@@ -127,7 +127,7 @@ test('both dated embedded tracker and calculator use the scheduled prices during
     assert.ok(Math.abs(monthly - (stamp===before?2362.5:4725)) < 1e-8);
     assert.match(elements.resultsBody.innerHTML, stamp===before?/\$2363/:/\$4725/);
     const el = Object.fromEntries(['pricingGrid','pricingBody','lastUpdated'].map(id=>[id,{innerHTML:'',textContent:''}]));
-    runInNewContext(tracker.replace('{{ pricing.openai | dump | safe }}',JSON.stringify(baseline.openai)).replace('{{ pricing.anthropic | dump | safe }}', JSON.stringify(baseline.anthropic)).replace('{{ pricing.google | dump | safe }}',JSON.stringify(google)).replace('{{ pricing.xai | dump | safe }}',JSON.stringify(baseline.xai)),{ document:{getElementById:id=>el[id]}, Date:date,fetch:async()=>({ok:false}) });
+    runInNewContext(tracker.replace('{{ pricing.openai | dump | safe }}',JSON.stringify(baseline.openai)).replace('{{ pricing.anthropic | dump | safe }}', JSON.stringify(baseline.anthropic)).replace('{{ pricing.googleCacheWritePolicy | dump | safe }}', JSON.stringify(baseline.googleCacheWritePolicy)).replace('{{ pricing.google | dump | safe }}',JSON.stringify(google)).replace('{{ pricing.xai | dump | safe }}',JSON.stringify(baseline.xai)),{ document:{getElementById:id=>el[id]}, Date:date,fetch:async()=>({ok:false}) });
     assert.match(el.pricingBody.innerHTML, stamp===before?/Gemini 3\.8 Flash[\s\S]*?\$0\.75[\s\S]*?\$3\.75[\s\S]*?\$0\.075/:/Gemini 3\.8 Flash[\s\S]*?\$1\.50[\s\S]*?\$7\.50[\s\S]*?\$0\.15/);
     assert.match(el.pricingBody.innerHTML, /Published snapshot · checked 2026-12-31/);
   }
@@ -168,4 +168,27 @@ test('Google schedule is re-applied at response generation when another provider
     assert.deepEqual(rates(data.google.find(m=>m.id===flash)),[1.5,7.5,.15]);
     assert.deepEqual(rates(data.google.find(m=>m.id===flash2)),[1.5,7.5,.15]);
   } finally {globalThis.fetch=origFetch;Date.now=origNow;}
+});
+
+test('Gemini 4 exact announced implicit write rates take effect on January 12 for live and fallback rows',async()=>{
+  const policy=baseline.googleCacheWritePolicy;
+  assert.deepEqual(policy.modelIds,['gemini-4-carbon','gemini-4-neon','gemini-helium','gemini-4-hydrogen']);
+  assert.deepEqual(servicePricing.providers.google.cacheWritePolicy,policy);
+  for(const stamp of ['2027-01-11T23:59:59Z','2027-01-12T00:00:00Z']){
+    const paid=stamp.startsWith('2027-01-12');
+    for(const status of [200,503]){
+      const {data,cache}=await pricing(page(),stamp,status);
+      assert.deepEqual(data.googleCacheWritePolicy,policy);
+      for(const row of data.google){
+        if(!policy.modelIds.includes(row.id)){assert.equal(row.cacheWriteShort,undefined);continue;}
+        assert.equal(row.cacheWriteShort,row.input*(paid?1.25:1));
+        assert.equal(row.cacheWriteShortNext,row.input*1.25);
+        assert.equal(row.cacheWritePolicyPhase,paid?'paid_implicit_write':'implicit_no_surcharge');
+        assert.equal(row.cacheWriteShortEffectiveFrom,'2027-01-12');
+        assert.equal(row.cacheWriteExtended,undefined);
+      }
+      assert.equal(cache,paid?'public, max-age=60, must-revalidate':'public, max-age=1, must-revalidate');
+      assert.equal(data.google.find(m=>m.id===flash).input,1.5);
+    }
+  }
 });

@@ -100,7 +100,7 @@ test('actual calculator switches at 200000 inclusive (cached input counts), expo
 async function tracker(payload){
   const markup=readFileSync(new URL('../src/tools/llm-api-pricing-tracker.njk',import.meta.url),'utf8');
   let script=markup.match(/<script>([\s\S]*?)<\/script>/)[1];
-  for(const key of ['openai','anthropic','google','xai'])script=script.replace(`{{ pricing.${key} | dump | safe }}`,JSON.stringify(baseline[key]));
+  for(const key of ['openai','anthropic','google','googleCacheWritePolicy','xai'])script=script.replace(`{{ pricing.${key} | dump | safe }}`,JSON.stringify(baseline[key]));
   const elements=Object.fromEntries(['pricingGrid','pricingBody','lastUpdated'].map(id=>[id,{innerHTML:'',textContent:''}]));
   runInNewContext(script,{document:{getElementById:id=>elements[id]},fetch:async()=>({ok:!!payload,json:async()=>payload})});
   await new Promise(resolve=>setImmediate(resolve));return elements;
