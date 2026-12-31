@@ -1,0 +1,104 @@
+---json
+{
+  "permalink": "tools/llm-usage-analyzer.html",
+  "dateModified": "2026-12-31",
+  "lang": "en",
+  "head": {
+    "title": "LLM Usage CSV Analyzer & Migration Calculator · FinOps LLM",
+    "description": "Analyze an LLM usage CSV by model and project, check spend coverage, and estimate migration savings using your rates. Private browser-local tool.",
+    "robots": "index, follow, max-image-preview:large, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+    "canonical": "https://finopsllm.com/tools/llm-usage-analyzer",
+    "links": [{"rel":"stylesheet","href":"/assets/llm-usage-analyzer.css"}],
+    "faq": [
+      {"q":"Can I upload a raw provider billing CSV?","a":"Normalize your own export to the documented nine-column schema first. Providers use different token definitions and reporting periods. This tool rejects unknown columns rather than guessing their meaning."},
+      {"q":"What happens if some actual spend is missing?","a":"A blank actual spend value is unknown, not zero. The analyzer shows known spend and its row coverage, and reports complete actual spend only when every row in that scope includes it."},
+      {"q":"Can I estimate model migration savings from an aggregate usage export?","a":"Yes, for variable-token costs using comparable user-entered effective rates and an explicit share of traffic moved. The scenario holds input and output token totals fixed and does not predict quality, retries, tool costs or full invoice savings."},
+      {"q":"Does the analyzer send my CSV to FinOps LLM?","a":"No. It reads a selected CSV file or pasted text locally in the browser. The analysis and CSV downloads are generated on the device; there is no file upload, account, or calculator telemetry."}
+    ]
+  }
+}
+---
+{% extends "shell.njk" %}{% block body %}
+<nav class="site-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/research">Research and tools</a><span aria-hidden="true">/</span><span>Usage analyzer</span></nav>
+<div class="usage-tool">
+  <p class="usage-kicker">FREE TOOL · USAGE ANALYSIS</p>
+  <h1>LLM usage CSV analyzer and migration calculator</h1>
+  <p class="usage-lede">Turn a normalized LLM usage export into provider/model and project totals. Find where spend is missing, then model the variable-token cost of moving selected requests to another model using your own effective rates.</p>
+  <p class="usage-note"><strong>Private by design.</strong> Paste CSV text or choose a local file; neither data nor computed results leave this page. No provider keys, server file uploads, or calculator analytics. Synthetic examples are fictitious, not actual provider costs.</p>
+  <h2>1. Load a normalized usage sheet</h2>
+  <form id="usageForm" novalidate autocomplete="off">
+    <label for="usageFile">Choose normalized CSV file (optional, up to 1 MiB)</label>
+    <input id="usageFile" type="file" accept=".csv,text/csv,text/plain" aria-describedby="usageCsvHint">
+    <label for="usageCsv">Or paste CSV text</label>
+    <textarea id="usageCsv" rows="9" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="usageCsvHint" placeholder="row_id,provider,model,project,requests,total_input_tokens,cached_read_tokens,billed_output_tokens,actual_spend_usd"></textarea>
+    <p id="usageCsvHint">Exactly nine columns; up to 5,000 disjoint data rows. The synthetic sample loads on first visit. <a href="#schema">See field definitions</a>.</p>
+    <div class="usage-actions"><button id="usageAnalyze" type="submit" disabled>Analyze CSV</button><button id="usageExample" type="button" class="usage-secondary" disabled>Load synthetic sample</button><button id="usageClear" type="button" class="usage-secondary" disabled>Clear data</button></div>
+  </form>
+  <p id="usageStatus" role="status" aria-live="polite">Enable JavaScript to analyze a CSV locally.</p>
+  <ul id="usageErrors" class="usage-errors" aria-live="polite"></ul>
+  <noscript><p>JavaScript is required for local file parsing. The schema and calculation formulas below remain available.</p></noscript>
+  <section id="usageResults" aria-labelledby="usage-results-title" hidden>
+    <h2 id="usage-results-title">2. Usage and supplied actual spend</h2>
+    <div class="usage-metrics"><div><span>Requests</span><strong id="usageRequests"></strong></div><div><span>Billed token totals</span><strong id="usageTokens"></strong><small id="usageCached"></small></div><div><span>Known actual spend (USD)</span><strong id="usageSpend"></strong><small id="usageSpendCoverage"></small></div></div>
+    <p>Known actual spend is a sum of the values you supplied, not an independently verified invoice. Missing spend never becomes zero. The full actual-cost total is shown only when every row in its scope supplies spend.</p>
+    <h3>By provider and model</h3>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Usage totals by provider and model"><table class="usage-table"><caption>Model rollups; highest known spend first, not necessarily highest complete spend.</caption><thead><tr><th scope="col">Provider / model</th><th scope="col">Requests</th><th scope="col">Total billed input</th><th scope="col">Cached reads</th><th scope="col">Billed output</th><th scope="col">Known spend</th><th scope="col">Spend coverage</th><th scope="col">Complete supplied spend</th></tr></thead><tbody id="usageModels"></tbody></table></div>
+    <h3>By project</h3>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Usage totals by project"><table class="usage-table"><caption>Project rollups use exactly the same validated rows as model totals.</caption><thead><tr><th scope="col">Project</th><th scope="col">Requests</th><th scope="col">Total billed input</th><th scope="col">Cached reads</th><th scope="col">Billed output</th><th scope="col">Known spend</th><th scope="col">Spend coverage</th><th scope="col">Complete supplied spend</th></tr></thead><tbody id="usageProjects"></tbody></table></div>
+    <div class="usage-actions"><button id="usageExport" type="button" class="usage-secondary" disabled>Download totals CSV</button><span>Aggregate totals, missing-spend coverage and project/model splits; local export only.</span></div>
+    <h2>3. Model a migration at comparable token rates</h2>
+    <p>Enter current and replacement <strong>effective variable-token rates in USD per million</strong>. Use the same rate basis on both sides; no rates are fetched or inferred from provider names. The sample rates are invented and cleared when you analyze your own data or choose another model. Your actual spend above is context only, never the estimate baseline.</p>
+    <form id="migrationForm" novalidate autocomplete="off">
+      <div class="usage-form-grid">
+        <fieldset><legend>Selected workload</legend>
+          <label for="usageModel">Source provider / model</label><select id="usageModel"></select>
+          <label for="usageProject">Project scope</label><select id="usageProject"></select>
+          <label for="targetLabel">Replacement label (optional)</label><input id="targetLabel" type="text" maxlength="200" placeholder="Target scenario">
+          <label for="moveShare">Share of workload to migrate (%)</label><input id="moveShare" type="number" min="0" max="100" step="any" value="100">
+        </fieldset>
+        <fieldset><legend>Current effective rates ($ / million)</legend>
+          <label for="sourceInput">Uncached billed input</label><input id="sourceInput" type="number" min="0" max="10000" step="any">
+          <label for="sourceCached">Cached input reads</label><input id="sourceCached" type="number" min="0" max="10000" step="any">
+          <label for="sourceOutput">Billed output</label><input id="sourceOutput" type="number" min="0" max="10000" step="any">
+        </fieldset>
+        <fieldset><legend>Replacement effective rates ($ / million)</legend>
+          <label for="targetInput">Uncached billed input</label><input id="targetInput" type="number" min="0" max="10000" step="any">
+          <label for="targetCached">Cached input reads</label><input id="targetCached" type="number" min="0" max="10000" step="any">
+          <label for="targetOutput">Billed output</label><input id="targetOutput" type="number" min="0" max="10000" step="any">
+          <label for="targetCacheShare">Target cached-read share (%)</label><input id="targetCacheShare" type="number" min="0" max="100" step="any" placeholder="Blank = preserve current share">
+        </fieldset>
+      </div>
+      <div class="usage-actions"><button id="migrationCalculate" type="submit" disabled>Calculate migration estimate</button><button id="migrationExport" type="button" class="usage-secondary" disabled>Download scenario CSV</button></div>
+    </form>
+    <p id="migrationStatus" role="status" aria-live="polite"></p>
+    <section id="migrationResults" aria-label="Migration estimates" hidden>
+      <p id="migrationScope" class="usage-note"></p>
+      <div class="usage-metrics"><div><span>Modeled source token cost</span><strong id="migrationBaseline"></strong></div><div><span>Modeled cost if 100% moved</span><strong id="migrationTarget"></strong></div><div><span>Modeled blended token cost</span><strong id="migrationBlended"></strong></div></div>
+      <p id="migrationDelta" class="usage-note"></p><p id="migrationMix"></p>
+    </section>
+  </section>
+  <h2 id="schema">Required normalized CSV fields</h2>
+  <p>Use one unique <code>row_id</code> for each disjoint aggregate (for example provider, model, project and period from the same report). Use the same reporting period/provenance and USD throughout; do not concatenate overlapping extracts. Headers are case-sensitive; the nine columns may be in any order. Quoted commas and doubled quote escapes are supported. Blank lines are ignored, malformed/duplicate rows block the entire analysis rather than silently dropping spend.</p>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Normalized usage CSV schema"><table class="usage-table schema-table"><caption>Normalize vendor exports before loading them. This is not a raw OpenAI, Anthropic, Bedrock or Vertex AI export schema.</caption>
+    <thead><tr><th scope="col">Field</th><th scope="col">Required meaning</th></tr></thead><tbody>
+      <tr><th scope="row"><code>row_id</code></th><td>Unique nonblank ID. Duplicate IDs are rejected; distinct IDs may still overlap, which you must prevent.</td></tr>
+      <tr><th scope="row"><code>provider</code>, <code>model</code>, <code>project</code></th><td>Nonblank single-line identifiers. Use an explicit <code>unallocated</code> project if attribution is unknown.</td></tr>
+      <tr><th scope="row"><code>requests</code></th><td>Positive whole count of billed attempts in this row, including retries, not successful customer tasks.</td></tr>
+      <tr><th scope="row"><code>total_input_tokens</code></th><td>Aggregate billed input tokens, including cached reads. Whole count, not thousands, millions, per request, or uncached-only input.</td></tr>
+      <tr><th scope="row"><code>cached_read_tokens</code></th><td>Aggregate cache hits already counted inside total input; must be between zero and total input. Zero means no cached reads.</td></tr>
+      <tr><th scope="row"><code>billed_output_tokens</code></th><td>Aggregate billed output, including reasoning tokens if the provider bills them as output. Do not count reasoning twice.</td></tr>
+      <tr><th scope="row"><code>actual_spend_usd</code></th><td>Optional attributable spend for this exact row; blank means unknown. Nonnegative USD decimal, up to six decimal places, no currency symbol or thousands separator.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The existing <a href="/templates">LLM cost allocation template</a> has a different schema and extra dimensions; normalize its input-token definitions and attribution fields before use here. Spreadsheet exports always quote fields and prefix potentially executable formula text with an apostrophe.</p>
+  <h2>What migration savings actually mean here</h2>
+  <p>For total billed input <em>I</em>, cached reads <em>C</em>, billed output <em>O</em> and effective rates <em>u</em>, <em>c</em>, <em>o</em> in dollars per million, modeled variable-token cost is <code>[(I − C) × u + C × c + O × o] / 1,000,000</code>. A migration share <em>s</em> (as a fraction) gives blended modeled cost <code>(1 − s) × source cost + s × full target cost</code>. Target cached reads use the original share unless you explicitly enter another one. Input/output volume and traffic mix otherwise remain fixed.</p>
+  <p>Those rates must be comparable for the same workload. Aggregate counts cannot recover per-request long-context thresholds, request-level cache writes, tool/agent execution fees, storage, platform charges or region/service-tier discounts. If a sheet includes any of these in actual spend, they remain part of the supplied historical amount but are not automatically modeled. Use measured effective rates if appropriate and assess changed latency, quality, retries or output length separately with the <a href="/tools/llm-routing-calculator">cost-per-accepted-task routing calculator</a>. Estimated token savings are not observed invoice savings.</p>
+  <h3>Worked synthetic example</h3>
+  <p>Two fictitious rows for the Primary model include six million billed input tokens (two million cached), 1.5 million billed output tokens, and only one row of actual spend. Known historical spend is $10.40, but complete spend is unknown. Invented source rates of $2 uncached, $0.20 cached and $6 output per million yield $17.40 modeled token cost. Target rates of $0.80/$0.08/$4 yield $9.36 if all volume moved. A 50% uniform migration yields $13.38, or $4.02 modeled reduction; the $10.40 known spend is not the baseline.</p>
+  <h2>Related tools and next steps</h2>
+  <ul><li><a href="/tools/llm-api-pricing-tracker">Review published API rates</a></li><li><a href="/tools/llm-cost-calculator">Estimate request and cache costs</a></li><li><a href="/tools/llm-routing-calculator">Compare cost per accepted task</a></li><li><a href="/research/llm-cost-attribution">Attribute LLM spend by workload</a></li><li><a href="/research/invoice-reconciliation">Reconcile provider invoices to usage</a></li></ul>
+  <p>Need help reconciling exports or validating a migration plan? <a href="/book">Book a free FinOps LLM audit</a>.</p>
+</div>
+<script type="module" src="/assets/llm-usage-analyzer.mjs"></script>
+{% endblock %}
