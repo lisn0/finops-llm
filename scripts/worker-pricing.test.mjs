@@ -69,3 +69,71 @@ test('failed official request retains dated 5.6 fallback without advancing other
   assert.equal(data.anthropic[0].verifiedOn, '2026-12-31');
   assert.equal(data.anthropic.find(m => m.id === 'fable-5-1').verifiedOn, undefined);
 });
+
+const now = '2026-12-31T12:00:00.000Z';
+async function withUpstream(handler, date = now) {
+  const priorFetch=globalThis.fetch, priorNow=Date.now;
+  Date.now=() => Date.parse(date);
+  globalThis.fetch=handler;
+  try {
+    const response=await worker.fetch(new Request('https://finopsllm.com/api/pricing'),{});
+    assert.equal(response.status,200);
+    return { data:await response.json(), cache:response.headers.get('Cache-Control') };
+  } finally { globalThis.fetch=priorFetch; Date.now=priorNow; }
+}
+const onlyClaude=(headers={},body=table())=>async(url,options)=>{
+  assert.deepEqual(options.cf.cacheTtlByStatus,{'200-299':21600,'300-599':-1});
+  assert.equal(options.cf.cacheEverything,true);
+  assert.ok(options.signal instanceof AbortSignal);
+  return String(url).includes('platform.claude.com') ? new Response(body,{headers}) : new Response('',{status:503});
+};
+test('upstream Age bounds downstream TTL, and exact expiry or explicit stale response retains verified baseline',async()=>{
+  for(const [age,cache,source,reason] of [[21590,10,'provider_table',undefined],[21599,1,'provider_table',undefined],[21600,60,'baseline','upstream_stale'],[21601,60,'baseline','upstream_stale']]) {
+    const {data,cache:header}=await withUpstream(onlyClaude({Age:String(age)}));
+    assert.equal(header,'public, max-age='+cache+', must-revalidate');
+    assert.equal(data.generatedAt,now);
+    assert.deepEqual(data.providerStatus.anthropic,{source,sourceUrl:'https://platform.claude.com/docs/en/about-claude/pricing',...(reason?{reason}:{}),checkedAt:now,upstreamAgeSeconds:age});
+    assert.equal(data.updated,baseline.updated);
+    if(reason) assert.deepEqual(data.anthropic.toSorted((a,b)=>a.id.localeCompare(b.id)),baseline.anthropic.toSorted((a,b)=>a.id.localeCompare(b.id)));
+  }
+  for(const state of ['STALE','UPDATING']) {
+    const {data}=await withUpstream(onlyClaude({'CF-Cache-Status':state}));
+    assert.equal(data.providerStatus.anthropic.reason,'upstream_stale');
+    assert.equal(data.providerStatus.anthropic.upstreamAgeSeconds,null);
+  }
+});
+test('unknown or invalid upstream Age never means origin-fresh; fallback and malformed source retry promptly',async()=>{
+  for(const h of [{},{Age:'invalid'},{Age:'-1'},{Age:'1.5'},{Age:'9007199254740993'}]){
+    const {data,cache}=await withUpstream(onlyClaude(h));
+    assert.equal(data.providerStatus.anthropic.source,'provider_table');
+    assert.equal(data.providerStatus.anthropic.upstreamAgeSeconds,null);
+    assert.equal(cache,'public, max-age=60, must-revalidate');
+    assert.equal(data.providerStatus.xai.reason,'upstream_http');
+  }
+  const {data,cache}=await withUpstream(onlyClaude({Age:'0'},'broken'));
+  assert.equal(cache,'public, max-age=60, must-revalidate');
+  assert.equal(data.providerStatus.anthropic.reason,'validation_rejected');
+  assert.equal(data.anthropic[0].verifiedOn,'2026-12-31');
+});
+test('fetch and body deadlines abort only failed providers; the valid sibling remains available',async()=>{
+  const aborted=[];
+  const started=performance.now();
+  const {data,cache}=await withUpstream(async(url,options)=>{
+    if(String(url).includes('platform.claude.com')) return new Response(table(),{headers:{Age:'0'}});
+    if(String(url).includes('openai') || String(url).includes('grok')) {
+      options.signal.addEventListener('abort',()=>aborted.push(url),{once:true});
+      // One provider never returns headers, another's body never resolves.
+      if(String(url).includes('openai')) return new Promise(()=>{});
+      return new Response(new ReadableStream({start(){}}),{headers:{Age:'1'}});
+    }
+    return new Response('',{status:503});
+  });
+  assert.ok(performance.now()-started<8000);
+  assert.equal(aborted.length,2);
+  assert.equal(data.providerStatus.openai.reason,'upstream_timeout');
+  assert.equal(data.providerStatus.xai.reason,'upstream_timeout');
+  assert.equal(data.providerStatus.anthropic.source,'provider_table');
+  assert.deepEqual(data.openai,baseline.openai);
+  assert.deepEqual(data.xai,baseline.xai);
+  assert.equal(cache,'public, max-age=60, must-revalidate');
+});

@@ -552,50 +552,110 @@ function tokens(s) {
 // parser fault far more often than it is a provider repricing 4x overnight.
 const PRICE_DRIFT_MAX = 3;
 
-/**
- * Read every provider's live page, parse it, serve the lot. No storage: each
- * upstream fetch is edge-cached for 6h by Cloudflare, so this costs one real
- * request per provider per colo per 6h. Providers are independent — one that
- * fails or reshapes falls back to its baseline block and the rest still update.
- */
-async function servePricing() {
-	const providerStatus = Object.fromEntries(PRICING_SOURCES.map(src => [src.key, {
-		source: 'baseline',
-		sourceUrl: src.url,
-		reason: 'upstream_unreachable',
-	}]));
-	const payload = { ...PRICING_BASELINE, google: googleFallback(utcPricingDate()), providerStatus };
-	await Promise.all(
-		PRICING_SOURCES.map(async (src) => {
-			const status = providerStatus[src.key];
-			try {
-				const res = await fetch(src.url, {
-					headers: { 'User-Agent': 'finopsllm-pricing-bot' },
-					cf: { cacheTtl: 21600, cacheEverything: true },
-				});
-				if (!res.ok) {
-					status.reason = 'upstream_http';
-					return;
-				}
-				const parsed = parseProvider(await res.text(), src);
-				if (!validateProvider(parsed, src)) {
-					status.reason = 'validation_rejected';
-					return;
-				}
-				payload[src.key] = parsed;
-				status.source = 'provider_table';
-				delete status.reason;
-			} catch {
-				// Leave the dated baseline in place, not an unverified replacement.
-			}
-		})
-	);
+// Bound the whole upstream attempt, including the response body. The Worker
+// races the deadline and aborts the fetch rather than letting one provider
+// stall the other four. Age is the upstream HTTP cache's reported Age, not
+// evidence of when the provider itself last revised prices.
+const PRICING_UPSTREAM_TTL_SECONDS = 21600;
+const PRICING_DEADLINE_MS = 5000;
+const PRICING_RETRY_SECONDS = 60;
 
+async function observeProvider(src) {
+	const controller = new AbortController();
+	let timeout;
+	const result = { source: 'baseline', sourceUrl: src.url, reason: 'upstream_unreachable', upstreamAgeSeconds: null };
+	const attempt = async () => {
+		const res = await fetch(src.url, {
+			headers: { 'User-Agent': 'finopsllm-pricing-bot' },
+			cf: { cacheTtlByStatus: { '200-299': PRICING_UPSTREAM_TTL_SECONDS, '300-599': -1 }, cacheEverything: true },
+			signal: controller.signal,
+		});
+		const rawAge = res.headers.get('Age');
+		const age = rawAge !== null && /^\d+$/.test(rawAge) && Number.isSafeInteger(Number(rawAge)) ? Number(rawAge) : null;
+		const receivedAt = Date.now();
+		const ageInfo = { upstreamAgeSeconds: age, receivedAt };
+		if (!res.ok) { controller.abort(); return { ...ageInfo, reason: 'upstream_http' }; }
+		// Explicit stale-while-revalidate responses cannot be represented as
+		// current provider tables, even when they do not carry an Age header.
+		const cfStatus = (res.headers.get('CF-Cache-Status') || '').toUpperCase();
+		if ((age !== null && age >= PRICING_UPSTREAM_TTL_SECONDS) || ['STALE', 'UPDATING'].includes(cfStatus)) {
+			controller.abort();
+			return { ...ageInfo, reason: 'upstream_stale' };
+		}
+		const body = await res.text();
+		const parsed = parseProvider(body, src);
+		if (!validateProvider(parsed, src)) return { ...ageInfo, reason: 'validation_rejected' };
+		const checkedAt = Date.now();
+		const elapsed = Math.ceil(Math.max(0, checkedAt - receivedAt) / 1000);
+		if (age !== null && age + elapsed >= PRICING_UPSTREAM_TTL_SECONDS) {
+			return { ...ageInfo, checkedAt, reason: 'upstream_stale' };
+		}
+		return { ...ageInfo, parsed, checkedAt };
+	};
+	try {
+		const observed = await Promise.race([
+			attempt(),
+			new Promise(resolve => {
+				timeout = setTimeout(() => {
+					resolve({ reason: 'upstream_timeout' });
+					controller.abort();
+				}, PRICING_DEADLINE_MS);
+			}),
+		]);
+		const checkedAt = observed.checkedAt ?? Date.now();
+		const status = {
+			...result, checkedAt: new Date(checkedAt).toISOString(),
+			upstreamAgeSeconds: observed.upstreamAgeSeconds ?? null,
+		};
+		if (!observed.parsed) return { status: { ...status, reason: observed.reason }, maxAge: PRICING_RETRY_SECONDS };
+		status.source = 'provider_table';
+		delete status.reason;
+		return {
+			status, models: observed.parsed,
+			// Don't extend an already-aged upstream response through another
+			// full downstream cache period. Unknown Age is not assumed zero.
+			expiresAt: observed.upstreamAgeSeconds === null ? checkedAt + PRICING_RETRY_SECONDS * 1000
+				: observed.receivedAt + (PRICING_UPSTREAM_TTL_SECONDS - observed.upstreamAgeSeconds) * 1000,
+		};
+	} catch {
+		return { status: { ...result, checkedAt: new Date(Date.now()).toISOString() }, maxAge: PRICING_RETRY_SECONDS };
+	} finally {
+		clearTimeout(timeout);
+	}
+}
+
+/** Validate each independent provider and publish a dated attempt receipt. */
+async function servePricing() {
+	const providerStatus = {};
+	const payload = { ...PRICING_BASELINE, providerStatus };
+	const observations = await Promise.all(PRICING_SOURCES.map(observeProvider));
+	const now = Date.now();
+	const date = new Date(now).toISOString().slice(0, 10);
+	payload.google = googleFallback(date);
+	payload.generatedAt = new Date(now).toISOString();
+	let maxAge = Math.min(3600, Math.max(0, Math.floor((Date.parse(date) + 86400000 - now) / 1000)));
+	PRICING_SOURCES.forEach((src, index) => {
+		const observation = observations[index];
+		providerStatus[src.key] = observation.status;
+		const googleWrongPeriod = src.key === 'google' && observation.models?.some(model => {
+			const base = PRICING_BASELINE.google.find(m => m.id === model.id);
+			return base?.nextRates && date >= base.nextRates.effectiveFrom && !model.nextRates &&
+				['input', 'output', 'cacheRead'].every(field => model[field] === base[field]);
+		});
+		if (observation.models && observation.expiresAt > now && !googleWrongPeriod) {
+			payload[src.key] = src.key === 'google' ? observation.models.map(model => applyGoogleRateDate(model, date)) : observation.models;
+			maxAge = Math.min(maxAge, Math.floor((observation.expiresAt - now) / 1000));
+		} else {
+			if (observation.models) {
+				providerStatus[src.key] = { ...observation.status, source: 'baseline', reason: googleWrongPeriod ? 'validation_rejected' : 'upstream_stale' };
+			}
+			maxAge = Math.min(maxAge, observation.maxAge ?? PRICING_RETRY_SECONDS);
+		}
+	});
 	return new Response(JSON.stringify(payload), {
 		headers: {
 			'Content-Type': 'application/json; charset=utf-8',
-			// A cached response must not cross a published day-level rate change.
-			'Cache-Control': 'public, max-age=' + Math.min(3600, Math.max(0, Math.floor((Date.parse(utcPricingDate()) + 86400000 - Date.now()) / 1000))),
+			'Cache-Control': 'public, max-age=' + Math.max(0, maxAge) + ', must-revalidate',
 			'Access-Control-Allow-Origin': '*',
 		},
 	});

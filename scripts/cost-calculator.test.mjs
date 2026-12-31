@@ -442,3 +442,27 @@ test('unsupported combinations remain unpriced with no fallback; switching to St
   c.mode('unsupported');c.flush();
   assert.equal(c.elements.exportEstimate.disabled,true);assert.match(c.elements.summary.textContent,/Choose a supported processing mode/);
 });
+
+test('pricing attempt receipts distinguish cache Age, unknown Age, fallback failure, and service snapshot',async()=>{
+  const c=mount(officialRates);
+  const stamp='2026-12-31T12:00:00.000Z';
+  const live={...officialRates,providerStatus:{
+    openai:{source:'provider_table',checkedAt:stamp,upstreamAgeSeconds:21590},
+    anthropic:{source:'baseline',checkedAt:stamp,upstreamAgeSeconds:null,reason:'upstream_timeout'},
+    google:{source:'provider_table',checkedAt:stamp,upstreamAgeSeconds:null},
+  }};
+  c.replacePricing(live);
+  const coverage=c.elements.pricingCoverage.textContent;
+  assert.match(coverage,/OpenAI · checked by Worker .* · reported upstream Age 21590s/);
+  assert.match(coverage,/Anthropic · checked by Worker .* · reported upstream Age unknown · request timed out/);
+  const rows=await records(c);
+  const row=rows.find(r=>r.model==='GPT-6 Luna');
+  assert.equal(row.provider_attempt_checked_at,stamp);assert.equal(row.provider_upstream_reported_age_seconds,'21590');
+  const fallback=rows.find(r=>r.model===opus.model);
+  assert.equal(fallback.provider_fallback_reason,'request timed out');assert.equal(fallback.row_verified_on,'2026-12-31');
+  assert.equal(fallback.provider_upstream_reported_age_seconds,'');
+  c.mode('batch');
+  const alternate=(await records(c)).find(r=>r.model==='GPT-6 Luna');
+  assert.equal(alternate.provider_attempt_checked_at,'');
+  assert.equal(alternate.provider_upstream_reported_age_seconds,'');
+});

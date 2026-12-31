@@ -17,6 +17,20 @@
   var BATCH = { anthropic: '50%', openai: '50%', google: '50%' };
   var FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'context'];
 
+
+// This is the time the Worker checked the returned document, not a provider
+// price publication timestamp. Missing Age never means a fresh origin fetch.
+function providerReceipt(status) {
+  const validTime = typeof status?.checkedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(status.checkedAt) &&
+    Number.isFinite(Date.parse(status.checkedAt)) && new Date(Date.parse(status.checkedAt)).toISOString() === status.checkedAt;
+  const checkedAt = validTime ? status.checkedAt : '';
+  const age = Number.isSafeInteger(status?.upstreamAgeSeconds) && status.upstreamAgeSeconds >= 0 ? status.upstreamAgeSeconds : null;
+  const reasons = { upstream_timeout: 'request timed out', upstream_stale: 'stale upstream cache', upstream_http: 'upstream HTTP error', upstream_unreachable: 'upstream unreachable', validation_rejected: 'validation rejected' };
+  const reason = Object.hasOwn(reasons, status?.reason) ? reasons[status.reason] : '';
+  const suffix = (checkedAt ? ' · checked by Worker ' + checkedAt + ' · reported upstream Age ' + (age === null ? 'unknown' : age + 's') : '') + (reason ? ' · ' + reason : '');
+  return { checkedAt, age, reason, suffix };
+}
+
   function ok(v) { return typeof v === 'number' && isFinite(v) && v >= 0; }
   function fmt(field, v) {
     if (field === 'context') return v >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : v / 1000 + 'K';
@@ -107,10 +121,11 @@
       if (status) {
         var summary = Object.keys(PROVIDER_NAMES).map(function (key) {
           if (key in tierApplied && !tierApplied[key]) return PROVIDER_NAMES[key] + ': published tier snapshot';
-          var source = data.providerStatus && data.providerStatus[key] && data.providerStatus[key].source;
-          return PROVIDER_NAMES[key] + ': ' + (source === 'provider_table' ? 'provider table' : source === 'baseline' ? 'baseline fallback' : 'source unreported');
+          var entry = data.providerStatus && data.providerStatus[key];
+          var source = entry && entry.source;
+          return PROVIDER_NAMES[key] + ': ' + (source === 'provider_table' ? 'provider table' : source === 'baseline' ? 'baseline fallback' : 'source unreported') + providerReceipt(entry).suffix;
         });
-        status.textContent = summary.join(' · ') + '. Unreturned rows remain published snapshots; check the provider before budgeting. Claude 5.6 fallback rows were checked 2026-12-31.';
+        status.textContent = summary.join(' · ') + '. Worker checks are not provider publication dates. Unreturned rows remain published snapshots; check the provider before budgeting. Claude 5.6 fallback rows were checked 2026-12-31.';
       }
       if (data.updated) {
         document.querySelectorAll('[data-live-updated]').forEach(function (el) {

@@ -55,7 +55,7 @@ async function pricing(body, stamp, status = 200) {
 
 test('current public document structure uses labeled Standard text rates only', async () => {
   const {data, cache} = await pricing(page(), before);
-  assert.equal(cache, 'public, max-age=30');
+  assert.equal(cache, 'public, max-age=30, must-revalidate');
   assert.equal(data.providerStatus.google.source, 'provider_table');
   assert.equal(data.providerStatus.google.sourceUrl, 'https://aistudio.google.com/docs/pricing.md');
   assert.equal(data.google.length, 10);
@@ -69,7 +69,7 @@ test('official dated transition selects January rates exactly on the UTC date bo
   for (const status of [200, 503]) {
     const old = (await pricing(page(), before, status)).data;
     const { data: next, cache } = await pricing(page(), after, status);
-    assert.equal(cache, 'public, max-age=3600');
+    assert.equal(cache, 'public, max-age=60, must-revalidate');
     for (const id of [flash, flash2]) {
       assert.deepEqual(rates(old.google.find(m => m.id === id)), [.75, 3.75, .075]);
       assert.deepEqual(rates(next.google.find(m => m.id === id)), [1.50, 7.50, .15]);
@@ -145,4 +145,27 @@ test('research tracker applies the scheduled fallback to all three actual price 
     runInNewContext(script,{document:{querySelectorAll:()=>[row]},Date:fakeDate(stamp),fetch:async()=>({ok:false})});
     assert.deepEqual(cells.map(cell=>Number(cell.getAttribute('data-val'))),stamp===before?[.75,3.75,.075]:[1.5,7.5,.15]);
   }
+});
+
+test('Google schedule is re-applied at response generation when another provider crosses UTC midnight',async()=>{
+  const origFetch=globalThis.fetch, origNow=Date.now;
+  let clock=Date.parse('2026-12-31T23:59:59.000Z');
+  Date.now=()=>clock;
+  globalThis.fetch=async url=>{
+    if(String(url).includes('aistudio.google.com')) return new Response(page(),{headers:{Age:'0'}});
+    if(String(url).includes('openai')) {
+      // Google source is parsed first; a slow sibling advances the clock.
+      await new Promise(resolve=>setTimeout(resolve,10));
+      clock=Date.parse(after);
+    }
+    return new Response('',{status:503});
+  };
+  try {
+    const response=await worker.fetch(new Request('https://finopsllm.com/api/pricing'),{});
+    const data=await response.json();
+    assert.equal(data.generatedAt,'2027-01-01T00:00:00.000Z');
+    assert.equal(data.providerStatus.google.source,'provider_table');
+    assert.deepEqual(rates(data.google.find(m=>m.id===flash)),[1.5,7.5,.15]);
+    assert.deepEqual(rates(data.google.find(m=>m.id===flash2)),[1.5,7.5,.15]);
+  } finally {globalThis.fetch=origFetch;Date.now=origNow;}
 });

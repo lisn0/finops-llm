@@ -195,7 +195,7 @@
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Standard prices are list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6, OpenAI flagship and Grok fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens and Long rates above that threshold. For the listed Grok models, Long rates start at 200,000 total input tokens. Both thresholds count cached input, and Long rates apply to all input and output tokens. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
+  <p>Standard prices are list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. A Worker check shows the time that it attempted the request and any HTTP Age reported upstream, not the date prices were published. A fallback reason is shown when a source fails or sends stale data. The dated Claude 5.6, OpenAI flagship and Grok fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens and Long rates above that threshold. For the listed Grok models, Long rates start at 200,000 total input tokens. Both thresholds count cached input, and Long rates apply to all input and output tokens. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -393,6 +393,20 @@ function validDate(value) {
     new Date(timestamp).toISOString().slice(0, 10) === value ? value : '';
 }
 
+
+// This is the time the Worker checked the returned document, not a provider
+// price publication timestamp. Missing Age never means a fresh origin fetch.
+function providerReceipt(status) {
+  const validTime = typeof status?.checkedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(status.checkedAt) &&
+    Number.isFinite(Date.parse(status.checkedAt)) && new Date(Date.parse(status.checkedAt)).toISOString() === status.checkedAt;
+  const checkedAt = validTime ? status.checkedAt : '';
+  const age = Number.isSafeInteger(status?.upstreamAgeSeconds) && status.upstreamAgeSeconds >= 0 ? status.upstreamAgeSeconds : null;
+  const reasons = { upstream_timeout: 'request timed out', upstream_stale: 'stale upstream cache', upstream_http: 'upstream HTTP error', upstream_unreachable: 'upstream unreachable', validation_rejected: 'validation rejected' };
+  const reason = Object.hasOwn(reasons, status?.reason) ? reasons[status.reason] : '';
+  const suffix = (checkedAt ? ' · checked by Worker ' + checkedAt + ' · reported upstream Age ' + (age === null ? 'unknown' : age + 's') : '') + (reason ? ' · ' + reason : '');
+  return { checkedAt, age, reason, suffix };
+}
+
 function pricingNeedsReview(date = pricingDate) {
   return !date || Date.now() - Date.parse(date + 'T00:00:00Z') > 30 * 24 * 60 * 60 * 1000;
 }
@@ -417,7 +431,7 @@ function estimateCsv(snapshot) {
     'cache_write_short_pct', 'cache_write_extended_pct', 'uncached_input_tokens_per_request',
     'cache_read_tokens_per_request', 'cache_write_short_tokens_per_request', 'cache_write_extended_tokens_per_request',
     'cache_write_short_ttl', 'cache_write_extended_ttl', 'cache_write_short_usd_per_million', 'cache_write_extended_usd_per_million',
-    'service_mode', 'rate_source_url', 'reference_standard_monthly_usd', 'monthly_change_vs_reference_standard_usd', 'reference_standard_verified_on', 'scheduled_rate_effective_from'
+    'service_mode', 'rate_source_url', 'reference_standard_monthly_usd', 'monthly_change_vs_reference_standard_usd', 'reference_standard_verified_on', 'scheduled_rate_effective_from', 'provider_attempt_checked_at', 'provider_upstream_reported_age_seconds', 'provider_fallback_reason'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
@@ -431,7 +445,7 @@ function estimateCsv(snapshot) {
     r.unavailableReason || r.cacheWriteShortPrice === null ? '' : r.cacheWriteShortPrice,
     r.unavailableReason || r.cacheWriteExtendedPrice === null ? '' : r.cacheWriteExtendedPrice,
     snapshot.serviceMode, r.rateSourceUrl || '',
-    r.referenceStandardMonthly ?? '', r.changeVsStandardMonthly ?? '', r.referenceStandardMonthly !== undefined ? SERVICE_PRICING.verifiedOn : '', r.rateEffectiveFrom || ''
+    r.referenceStandardMonthly ?? '', r.changeVsStandardMonthly ?? '', r.referenceStandardMonthly !== undefined ? SERVICE_PRICING.verifiedOn : '', r.rateEffectiveFrom || '', r.providerReceipt?.checkedAt || '', r.providerReceipt?.age ?? '', r.providerReceipt?.reason || ''
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -490,6 +504,7 @@ function loadPricing(data, source = 'embedded') {
         // OpenAI entries carry raw ids ("gpt-6-sol"); render them as "GPT-6 Sol".
         id: m.id,
         providerKey: key,
+        providerReceipt: source === 'live' ? providerReceipt(data.providerStatus?.[key]) : providerReceipt(null),
         rateSourceUrl: typeof data.providerStatus?.[key]?.sourceUrl === 'string' ? data.providerStatus[key].sourceUrl : (SERVICE_PRICING.providers[key]?.sourceUrl || ''),
         rateEffectiveFrom: key === 'google' && m.nextRates && m.input === m.nextRates.input && validDate(m.nextRates.effectiveFrom) && new Date(Date.now()).toISOString().slice(0, 10) >= m.nextRates.effectiveFrom ? m.nextRates.effectiveFrom : '',
         name: String(m.model).replace(/^gpt-([\d.]+)-?(.*)$/, (_, v, rest) =>
@@ -536,7 +551,10 @@ function loadPricing(data, source = 'embedded') {
     const names = coverage.filter(([, rateSource]) => rateSource === value).map(([name]) => name);
     return names.length ? label + ': ' + names.join(', ') : '';
   }).filter(Boolean);
-  standardCoverage = groups.join(' · ') + '.';
+  const receipts = [...new Map(models.map(m => [m.provider, m.providerReceipt]))]
+    .filter(([, receipt]) => receipt?.suffix)
+    .map(([name, receipt]) => name + receipt.suffix);
+  standardCoverage = groups.join(' · ') + '.' + (receipts.length ? ' ' + receipts.join('; ') + '. Worker check is not a provider publication date.' : '');
   return true;
 }
 
@@ -579,7 +597,7 @@ function serviceSnapshotModel(model, mode) {
   const provider = SERVICE_PRICING.providers[model.providerKey];
   const entry = provider?.models[model.id];
   const raw = entry?.modes[mode];
-  const source = { rateSource: 'verified service-mode snapshot', verifiedOn: validDate(SERVICE_PRICING.verifiedOn), rateSourceUrl: provider?.sourceUrl || '' };
+  const source = { providerReceipt: providerReceipt(null), rateSource: 'verified service-mode snapshot', verifiedOn: validDate(SERVICE_PRICING.verifiedOn), rateSourceUrl: provider?.sourceUrl || '' };
   if (!raw) return { ...model, ...source, rateSource: 'service-mode rate unavailable', verifiedOn: '', unavailableReason: SERVICE_MODES[mode] + ' rate unavailable for this model' };
   const ok = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
   const convert = r => ({
@@ -605,7 +623,7 @@ function updateModeStatus(mode) {
     'Verified ' + (SERVICE_MODES[mode] || 'service-mode') + ' snapshot checked ' + (date || 'unknown') + '; comparison uses same-snapshot Standard. Unlisted pairs are not priced.';
   pricingWarning.hidden = !pricingNeedsReview(date);
   pricingWarning.textContent = date
-    ? 'The published snapshot date is over 30 days old. Check current provider rates before budgeting.'
+    ? 'The base snapshot date is over 30 days old. Provider-table attempts are reported separately. Check current provider rates before budgeting.'
     : 'Pricing snapshot is undated. Check current provider rates before budgeting.';
   return date;
 }

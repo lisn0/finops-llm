@@ -123,7 +123,7 @@
 <h2>Context windows are a ceiling, not a target</h2>
 <p>The context column shows the maximum a model accepts. It is not a budget to fill. Cost scales with what you actually send, and retrieval that grows context faster than it improves answers is one of the most common causes of a bill that rises without the product getting better. Measure the p95 context length you send in production; that number, not the ceiling, is what your invoice reflects.</p>
 <h2>How we track prices</h2>
-  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude models with prompt-length pricing are excluded from the automated flat-rate table. Verify rates before budgeting. Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
+  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. Worker check timestamps and upstream HTTP Age (when reported) are request observations, not price-publication dates. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude models with prompt-length pricing are excluded from the automated flat-rate table. Verify rates before budgeting. Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
   <p>Original snapshot date (not a guarantee of price freshness): <span id="lastUpdated">2026-09-22</span>. Claude 5.6 and OpenAI flagship fallback rows were checked on 2026-12-31. See <a href="/tools/llm-cost-calculator">workload calculator</a> for selected OpenAI tiers.</p>
 </div>
 
@@ -368,20 +368,36 @@ renderPricing();
 // Live refresh: the worker re-reads each provider's published pricing page
 // behind the edge cache. Any failure or malformed payload leaves the baked-in
 // table exactly as rendered above.
+
+// This is the time the Worker checked the returned document, not a provider
+// price publication timestamp. Missing Age never means a fresh origin fetch.
+function providerReceipt(status) {
+  const validTime = typeof status?.checkedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(status.checkedAt) &&
+    Number.isFinite(Date.parse(status.checkedAt)) && new Date(Date.parse(status.checkedAt)).toISOString() === status.checkedAt;
+  const checkedAt = validTime ? status.checkedAt : '';
+  const age = Number.isSafeInteger(status?.upstreamAgeSeconds) && status.upstreamAgeSeconds >= 0 ? status.upstreamAgeSeconds : null;
+  const reasons = { upstream_timeout: 'request timed out', upstream_stale: 'stale upstream cache', upstream_http: 'upstream HTTP error', upstream_unreachable: 'upstream unreachable', validation_rejected: 'validation rejected' };
+  const reason = Object.hasOwn(reasons, status?.reason) ? reasons[status.reason] : '';
+  const suffix = (checkedAt ? ' · checked by Worker ' + checkedAt + ' · reported upstream Age ' + (age === null ? 'unknown' : age + 's') : '') + (reason ? ' · ' + reason : '');
+  return { checkedAt, age, reason, suffix };
+}
+
 fetch('/api/pricing').then(r => r.ok ? r.json() : null).then(d => {
   if (!d) return;
   let changed = false;
   PROVIDERS.forEach(p => {
     const live = d[p.name.toLowerCase()];
     if (!Array.isArray(live) || !live.length) return;
-    const source = d.providerStatus?.[p.name.toLowerCase()]?.source;
+    const status = d.providerStatus?.[p.name.toLowerCase()];
+    const source = status?.source;
+    const receipt = providerReceipt(status);
     if (!live.every(m => m && typeof m.model === 'string' && m.model.trim() && numeric(m.input) && numeric(m.output))) return;
     if (p.name === 'OpenAI' && (!live.every(m => m.shortContextLimit === 272000 &&
       m.longContext && ['input','output','cacheRead','cacheWrite30m','cacheWrite12h'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) ||
       !p.models.every(m => live.some(row => row.id === m.id)))) return;
     if (p.name === 'xAI' && (!live.every(m => m.shortContextLimit === 199999 && Number.isSafeInteger(m.context) && m.context >= 200000 && m.longContext && ['input','output','cacheRead'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) || !p.models.every(m => live.some(row => row.id === m.id)))) return;
     p.models = live.map(m => ({
-      rateSource: source === 'provider_table' ? 'Provider table' : source === 'baseline' ? 'Baseline fallback' + (/^\d{4}-\d{2}-\d{2}$/.test(m.verifiedOn || '') ? ' · checked ' + m.verifiedOn : '') : 'Source unreported',
+      rateSource: (source === 'provider_table' ? 'Provider table' : source === 'baseline' ? 'Baseline fallback' + (/^\d{4}-\d{2}-\d{2}$/.test(m.verifiedOn || '') ? ' · checked ' + m.verifiedOn : '') : 'Source unreported') + receipt.suffix,
       ...(p.name === 'OpenAI' ? openaiModel(m) : p.name === 'xAI' ? xaiModel(m) : {}),
       id: m.id, name: m.model, input: m.input, output: m.output,
       cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: p.name === 'OpenAI' ? m.cacheWrite30m : (numeric(m.cacheWrite5m) ? m.cacheWrite5m : null),
