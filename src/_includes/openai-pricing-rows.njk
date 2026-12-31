@@ -1,0 +1,12 @@
+{% for model in pricing.openai %}
+<tr data-model="{{ model.id }}">
+  <td class="provider-cell"><strong>OpenAI</strong></td>
+  <td>{{ model.model }}<br><small>{{ model.verifiedOn }} · Short ≤272k / Long &gt;272k</small></td>
+  <td class="price-cell official" data-val="{{ model.input }}" data-f="input">≤272k: ${{ model.input }}<br>&gt;272k: ${{ model.longContext.input }}</td>
+  <td class="price-cell official" data-val="{{ model.output }}" data-f="output">≤272k: ${{ model.output }}<br>&gt;272k: ${{ model.longContext.output }}</td>
+  <td class="price-cell official" data-val="{{ model.cacheRead }}" data-f="cacheRead">≤272k: ${{ model.cacheRead }}<br>&gt;272k: ${{ model.longContext.cacheRead }}</td>
+  <td class="price-cell official" data-val="{{ model.cacheWrite30m }}" data-f="cacheWrite30m">≤272k: ${{ model.cacheWrite30m }} / ${{ model.cacheWrite12h }} (30m / 12h)<br>&gt;272k: ${{ model.longContext.cacheWrite30m }} / ${{ model.longContext.cacheWrite12h }} (30m / 12h)</td>
+  <td class="limit-cell official"{% if model.context %} data-val="{{ model.context }}"{% endif %} data-f="context">{% if model.context %}{{ model.context / 1000000 }}M{% else %}—{% endif %}</td>
+  <td>50%</td>
+</tr>
+{% endfor %}
