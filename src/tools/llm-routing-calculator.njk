@@ -1,0 +1,95 @@
+---json
+{
+  "permalink": "tools/llm-routing-calculator.html",
+  "dateModified": "2026-12-31",
+  "lang": "en",
+  "head": {
+    "title": "LLM Routing Calculator: Cost per Accepted Task · FinOps LLM",
+    "description": "Compare primary, premium, retry and escalation policies. Estimate cost per accepted task and the break-even acceptance rate from your own measured assumptions.",
+    "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+    "canonical": "https://finopsllm.com/tools/llm-routing-calculator",
+    "links": [{"rel":"stylesheet","href":"/assets/llm-routing-calculator.css"}],
+    "faq": [
+      {"q":"What is cost per accepted task?","a":"Divide the total cost of all attempts, including failed attempts, by the number of tasks that pass your predefined acceptance criteria. If none pass, the metric is undefined, not zero."},
+      {"q":"When is escalation to a premium model cheaper?","a":"Routing breaks even when expected total spend divided by expected accepted tasks is no greater than the same ratio for direct premium processing. The cheaper model still has to meet your required overall acceptance rate."},
+      {"q":"Does the calculator predict model quality?","a":"No. It calculates expected values using the costs and conditional pass rates you enter. Benchmark the same representative task distribution and measure pass rates after each stage; there are no built-in provider rankings."},
+      {"q":"Are the entered costs sent to a server?","a":"No calculator inputs or estimates are uploaded. Calculations run locally in the browser, and the optional CSV is generated locally when you download it."}
+    ]
+  }
+}
+---
+{% extends "shell.njk" %}{% block body %}
+<nav class="site-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href="/research">Research and tools</a><span aria-hidden="true">/</span><span>Routing calculator</span></nav>
+<div class="routing-tool">
+  <p class="routing-kicker">FREE TOOL · DECISION SUPPORT</p>
+  <h1>LLM routing calculator: cost per accepted task</h1>
+  <p class="routing-lede">A lower price per call is not a lower price per useful answer. Compare four routing policies against the acceptance rate your product requires, including failed calls, one optional retry, and premium escalation.</p>
+  <p class="routing-note"><strong>Private, illustrative starting point.</strong> The prefilled values are invented examples, not model benchmarks. Replace them with measured averages from your own evaluation. No calculator inputs or results are uploaded.</p>
+  <form id="routingForm" novalidate autocomplete="off">
+    <div class="routing-input-grid">
+      <fieldset><legend>01 · Workload and quality</legend>
+        <label for="tasks">Tasks per month</label><input id="tasks" type="number" min="1" max="100000000" step="1" value="30000" aria-describedby="tasksError"><span id="tasksError" class="routing-error"></span>
+        <label for="qualityFloor">Minimum accepted tasks (%)</label><input id="qualityFloor" type="number" min="0" max="100" step="any" value="90" aria-describedby="qualityFloorError"><span id="qualityFloorError" class="routing-error"></span>
+      </fieldset>
+      <fieldset><legend>02 · Primary model (first attempt)</legend>
+        <label for="primaryCost">Cost per attempt (USD)</label><input id="primaryCost" type="number" min="0" max="10000" step="any" value="0.02" aria-describedby="primaryCostError"><span id="primaryCostError" class="routing-error"></span>
+        <label for="primaryPass">First-pass acceptance (%)</label><input id="primaryPass" type="number" min="0" max="100" step="any" value="70" aria-describedby="primaryPassError"><span id="primaryPassError" class="routing-error"></span>
+      </fieldset>
+      <fieldset><legend>03 · Premium model (direct)</legend>
+        <label for="premiumCost">Cost per direct attempt (USD)</label><input id="premiumCost" type="number" min="0" max="10000" step="any" value="0.10" aria-describedby="premiumCostError"><span id="premiumCostError" class="routing-error"></span>
+        <label for="premiumPass">Direct acceptance (%)</label><input id="premiumPass" type="number" min="0" max="100" step="any" value="95" aria-describedby="premiumPassError"><span id="premiumPassError" class="routing-error"></span>
+      </fieldset>
+      <fieldset><legend>04 · One retry on rejection</legend>
+        <label for="retryCost">Cost per retry (USD)</label><input id="retryCost" type="number" min="0" max="10000" step="any" value="0.015" aria-describedby="retryCostError"><span id="retryCostError" class="routing-error"></span>
+        <label for="retryPass">Acceptance among primary rejects (%)</label><input id="retryPass" type="number" min="0" max="100" step="any" value="50" aria-describedby="retryPassError"><span id="retryPassError" class="routing-error"></span>
+      </fieldset>
+      <fieldset><legend>05 · Premium after primary rejection</legend>
+        <label for="escalateCost">Cost per escalated attempt (USD)</label><input id="escalateCost" type="number" min="0" max="10000" step="any" value="0.12" aria-describedby="escalateCostError"><span id="escalateCostError" class="routing-error"></span>
+        <label for="escalatePass">Acceptance among primary rejects (%)</label><input id="escalatePass" type="number" min="0" max="100" step="any" value="80" aria-describedby="escalatePassError"><span id="escalatePassError" class="routing-error"></span>
+      </fieldset>
+      <fieldset><legend>06 · Premium after failed retry</legend>
+        <label for="retryEscalateCost">Cost per escalated attempt (USD)</label><input id="retryEscalateCost" type="number" min="0" max="10000" step="any" value="0.14" aria-describedby="retryEscalateCostError"><span id="retryEscalateCostError" class="routing-error"></span>
+        <label for="retryEscalatePass">Acceptance after both rejections (%)</label><input id="retryEscalatePass" type="number" min="0" max="100" step="any" value="60" aria-describedby="retryEscalatePassError"><span id="retryEscalatePassError" class="routing-error"></span>
+      </fieldset>
+    </div>
+    <div class="routing-actions"><button id="routingCalculate" type="submit" disabled>Calculate policies</button><button id="routingExample" type="button" class="routing-secondary" disabled>Reset example</button></div>
+  </form>
+  <p id="routingStatus" role="status" aria-live="polite">Enable JavaScript to calculate with your own inputs.</p>
+  <noscript><p>The formulas and worked example below remain available without JavaScript.</p></noscript>
+  <section id="routingResults" aria-labelledby="routing-results-heading" hidden>
+    <h2 id="routing-results-heading">Compare expected monthly outcomes</h2>
+    <p id="routingSummary" class="routing-summary"></p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Routing policy estimates"><table class="routing-table">
+      <caption>Expected values, not observed outcomes. Displayed values are rounded; the acceptance floor is applied to unrounded values before comparing cost.</caption>
+      <thead><tr><th scope="col">Policy</th><th scope="col">Accepted (%)</th><th scope="col">Accepted tasks</th><th scope="col">Rejected tasks</th><th scope="col">Monthly spend</th><th scope="col">Cost / accepted task</th><th scope="col">Attempts / task</th><th scope="col">Premium calls / task</th><th scope="col">Quality gate</th></tr></thead>
+      <tbody id="routingBody"></tbody>
+    </table></div>
+    <h3>Break-even point</h3>
+    <p id="routingBreakEven"></p>
+    <h3>Sensitivity to first-pass acceptance</h3>
+    <p>Change first-pass acceptance by up to 10 percentage points in either direction, holding all costs and conditional recovery rates fixed. These are scenario comparisons, not confidence intervals.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Acceptance sensitivity estimates"><table class="routing-table">
+      <caption>Conditional escalation versus retry then escalation</caption>
+      <thead><tr><th scope="col">Primary acceptance</th><th scope="col">Escalate: acceptance</th><th scope="col">Escalate: cost / accepted</th><th scope="col">Retry then escalate: acceptance</th><th scope="col">Retry then escalate: cost / accepted</th></tr></thead><tbody id="routingSensitivity"></tbody>
+    </table></div>
+  </section>
+  <div class="routing-actions"><button id="routingExport" type="button" class="routing-secondary" disabled>Download scenario CSV</button><span>Export inputs, expected outcomes and the acceptance gate. Generated in your browser.</span></div>
+  <h2>How to collect comparable inputs</h2>
+  <ol>
+    <li>Define acceptance in advance, such as a test suite passing, a validated extraction, or a reviewed support answer. Use the same representative tasks and criteria for both models.</li>
+    <li>Measure average fully attributable cost at each stage across accepted <em>and rejected</em> attempts. Include billed input, output, reasoning, cache, tools, validation and any attributable human review. Estimate a starting token bill with the <a href="/tools/llm-cost-calculator">LLM cost calculator</a>, then reconcile against logs and invoices.</li>
+    <li>Measure the retry and escalation pass rates conditional on reaching that stage. Premium acceptance on all tasks is not necessarily its recovery rate on tasks a primary model already rejected. Record separate rates after one or two rejections.</li>
+    <li>Choose an acceptance floor from your product requirements; check latency, quality tails, privacy and contractual constraints independently. This calculator does not simulate traffic limits, service interruptions or multi-turn attempt trees.</li>
+  </ol>
+  <h2>Cost per accepted task and routing break-even formula</h2>
+  <p>For primary first-pass acceptance <em>p</em>, primary attempt cost <em>c</em>, escalation cost <em>e</em> and conditional escalation acceptance <em>q</em>, expected cost per submitted task is <code>c + (1 − p) × e</code>. Expected accepted fraction is <code>p + (1 − p) × q</code>. Divide expected cost by that fraction, not by total submitted tasks. A 0% acceptance rate has no defined cost per accepted task.</p>
+  <p>With one retry, conditional retry acceptance <em>r</em> and cost <em>t</em>, the fraction reaching premium escalation is <code>(1 − p) × (1 − r)</code>. Multiply retry cost by the rejected fraction and escalation-after-retry cost by the fraction reaching escalation. This accounts for costs on paths that never succeed.</p>
+  <p>The break-even calculation compares primary → premium on rejection against direct premium. For direct premium cost <em>d</em> and acceptance <em>b</em>, find the minimum <em>p</em> where <code>b × [c + (1 − p)e] ≤ d × [p + (1 − p)q]</code>. Separately enforce the minimum acceptable quality. No finite comparison is possible if direct premium never succeeds.</p>
+  <h3>Worked example (hypothetical)</h3>
+  <p>A primary attempt costs $0.02 with 70% acceptance. On rejection, premium costs $0.12 and recovers 80% of those cases. Expected spend is $0.056 per submitted task and expected acceptance is 94%, or approximately $0.0596 per accepted task. At 30,000 submitted tasks, that means $1,680 expected spend and 28,200 expected accepted tasks. Direct premium at $0.10 and 95% acceptance costs approximately $0.1053 per accepted task. These are illustrative arithmetic assumptions, not measurements of any provider.</p>
+  <h2>Related tools and research</h2>
+  <ul><li><a href="/tools/llm-cost-calculator">Estimate LLM token costs</a></li><li><a href="/tools/llm-api-pricing-tracker">Check provider API pricing</a></li><li><a href="/research/cost-per-successful-task">Why cost per successful task beats cost per request</a></li><li><a href="/research/retry-loop-hidden-spend">How to measure retry and fallback spend</a></li></ul>
+  <p>Need help reconciling actual costs and outcomes? <a href="/book">Book a free FinOps LLM audit</a>.</p>
+</div>
+<script type="module" src="/assets/llm-routing-calculator.mjs"></script>
+{% endblock %}
