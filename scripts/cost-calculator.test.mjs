@@ -40,7 +40,7 @@ function mount(pricing = prices) {
       createObjectURL(value) { blob = value; return 'blob:local-export'; },
       revokeObjectURL(value) { revoked.push(value); },
     },
-    Date: class extends Date { static now() { return Date.parse('2026-12-20T00:00:00Z'); } },
+    Date: class extends Date { static now() { return Date.parse('2026-12-31T12:00:00Z'); } },
     setTimeout: fn => { timers.set(++timer, fn); return timer; },
     clearTimeout: id => { timers.delete(id); },
   };
@@ -130,7 +130,7 @@ test('CSV captures the exact inputs, rates, pricing date, and results; errors di
 
 test('older or invalid pricing dates cannot replace the snapshot; same-date live rates still work', async () => {
   const c = mount();
-  for (const updated of ['2026-09-22', '2026-11-31', '2026-12-21', undefined]) {
+  for (const updated of ['2026-09-22', '2026-11-31', '2027-01-01', undefined]) {
     assert.equal(c.replacePricing({ ...prices, updated }), false);
   }
   assert.equal(c.replacePricing({ ...prices, openai: [{ model: 'gpt-test', input: 3, output: 4 }] }), true);
@@ -166,4 +166,18 @@ test('calculator and CSV keep independently sourced rates labeled in a mixed res
   assert.match(csv, /"provider_rate_source"/);
   assert.match(csv, /"OpenAI"[^\r\n]+"provider table"/);
   assert.match(csv, /"Anthropic"[^\r\n]+"baseline fallback"/);
+});
+
+test('Claude 5.6 estimates use exact rates and label verified fallback date only on the fallback', async () => {
+  const pricing = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', import.meta.url), 'utf8'));
+  const c = mount(pricing);
+  c.input({ inputTokens: 10000, outputTokens: 4000, requestsPerDay: 1000 });
+  c.flush();
+  assert.match(c.elements.resultsBody.innerHTML, /Claude Opus 5\.6[\s\S]*?\$120\.00/);
+  assert.match(c.elements.resultsBody.innerHTML, /Claude Sonnet 5\.6[\s\S]*?\$60\.00/);
+  c.elements.exportEstimate.click();
+  const csv = await c.downloads[0].blob.text();
+  assert.match(csv, /row_verified_on/);
+  assert.match(csv, /"Claude Opus 5\.6"[^\n]*"embedded snapshot","2026-12-31"/);
+  assert.match(csv, /excludes cache-write premiums, long-context rates/);
 });

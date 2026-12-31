@@ -424,6 +424,8 @@ const PRICING_BASELINE = {
 	updated: '2026-09-23',
 	source: 'https://platform.claude.com/docs/en/about-claude/pricing',
 	anthropic: [
+		{ id: 'opus-5-6', model: 'Claude Opus 5.6', input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, context: 1000000, verifiedOn: '2026-12-31' },
+		{ id: 'sonnet-5-6', model: 'Claude Sonnet 5.6', input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4, context: 1000000, verifiedOn: '2026-12-31' },
 		{ id: 'fable-5-1', model: 'Claude Fable 5.1', input: 10, output: 50, cacheRead: 0.25, cacheWrite5m: 12.5, cacheWrite1h: 20, context: 1000000 },
 		{ id: 'opus-5-5', model: 'Claude Opus 5.5', input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, context: 1000000 },
 		{ id: 'opus-5', model: 'Claude Opus 5', input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10, context: 1000000 },
@@ -479,12 +481,8 @@ const PRICING_SOURCES = [
 	{
 		key: 'anthropic',
 		url: 'https://platform.claude.com/docs/en/about-claude/pricing',
-		// Any "Claude <Family> <version>" — a new family or version is picked up
-		// without a code change.
-		name: /Claude [A-Z][a-z]+ [0-9]+(?:\.[0-9]+)?(?![.0-9])/g,
-		// One table cell: "$3 / MTok".
-		cell: /^\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok$/,
-		order: ['input', 'cacheWrite5m', 'cacheWrite1h', 'cacheRead', 'output'],
+		order: ['input', 'output', 'cacheWrite5m', 'cacheWrite1h', 'cacheRead'],
+		parseHtml: parseAnthropicTable,
 	},
 	{
 		key: 'openai',
@@ -634,6 +632,9 @@ async function servePricing() {
 function validateProvider(models, src) {
 	const baseline = PRICING_BASELINE[src.key];
 	if (!Array.isArray(models) || models.length < Math.ceil(baseline.length / 2)) return false;
+	// Until a deliberate snapshot update accounts for retirement, don't
+	// publish a partial Claude model table missing any verified baseline row.
+	if (src.key === 'anthropic' && !baseline.every(b => models.some(m => m.id === b.id))) return false;
 	return models.every((m) => {
 		const fields = src.order;
 		if (!fields.every((f) => typeof m[f] === 'number' && isFinite(m[f]) && m[f] > 0)) return false;
@@ -641,6 +642,61 @@ function validateProvider(models, src) {
 		const base = baseline.find((b) => b.id === m.id);
 		return !base || fields.every((f) => m[f] <= base[f] * PRICE_DRIFT_MAX && m[f] >= base[f] / PRICE_DRIFT_MAX);
 	});
+}
+
+/**
+ * The standard Claude model table now has nested labels in price cells,
+ * descriptions inside the model cell and a two-row header. Other tables
+ * (including Batch and Fast mode) must never be treated as standard rates.
+ * Fail closed on ambiguous headers, duplicate IDs, or a malformed supported
+ * price cell. A tiered row cannot be represented by this single-rate feed.
+ */
+function parseAnthropicTable(html) {
+	const cellText = value => value.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ')
+		.replace(/&nbsp;|&#160;/g, ' ').replace(/\s+/g, ' ').trim();
+	const headerMap = new Map([
+		['Name', 'model'], ['Input', 'input'], ['Output', 'output'],
+		['5m writes', 'cacheWrite5m'], ['1h writes', 'cacheWrite1h'], ['Hits and refreshes', 'cacheRead'],
+	]);
+	const candidates = [];
+	for (const table of html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+		const rows = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
+			[...row[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(cell => cellText(cell[2])));
+		if (rows[0]?.join('|') !== 'Model|Base tokens|Prompt caching') continue;
+		const order = (rows[1] || []).map(label => headerMap.get(label));
+		if (order.length !== headerMap.size || order.some(field => !field) || new Set(order).size !== headerMap.size) continue;
+		candidates.push({ rows: rows.slice(2), order });
+	}
+	if (candidates.length !== 1) return [];
+	const { rows, order } = candidates[0];
+	const models = [];
+	const seen = new Set();
+	for (const row of rows) {
+		const nameCell = row[order.indexOf('model')] || '';
+		const name = nameCell.match(/^Claude [A-Z][a-z]+ [0-9]+(?:\.[0-9]+)?(?![.0-9])/);
+		if (!name) continue; // section divider or a continuation of a tiered row
+		// Private-use status icons mark restricted/retiring models. A separate
+		// prompt-length rate is not a flat model price (e.g. Haiku 5.5).
+		if (/[\uE000-\uF8FF]/u.test(nameCell) ||
+			row.some(cell => /for prompts (?:up to|over) [\d,]+ tokens/i.test(cell))) continue;
+		if (row.length !== order.length) return [];
+		const id = name[0].toLowerCase().replace(/^claude /, '').replace(/[ .]/g, '-');
+		if (seen.has(id)) return [];
+		seen.add(id);
+		const model = { id, model: name[0] };
+		for (const [i, field] of order.entries()) {
+			if (field === 'model') continue;
+			const price = row[i].match(/^\$\s*([0-9]+(?:\.[0-9]+)?)\s*\/\s*MTok$/);
+			if (!price) return [];
+			model[field] = Number(price[1]);
+		}
+		// Prompt cache writes have explicit standard multipliers. This rejects
+		// a shifted but plausible-looking numeric row.
+		if (Math.abs(model.cacheWrite5m - model.input * 1.25) > 1e-8 ||
+			Math.abs(model.cacheWrite1h - model.input * 2) > 1e-8) return [];
+		models.push(model);
+	}
+	return models;
 }
 
 /**
@@ -655,9 +711,9 @@ function validateProvider(models, src) {
  */
 function parseProvider(html, src) {
 	const text = html.replace(/<[^>]+>/g, '\n').replace(/&nbsp;/g, ' ');
-	if (src.parse) {
+	if (src.parseHtml || src.parse) {
 		const seen = new Set();
-		return src.parse(text.split('\n').map((c) => c.trim()).filter(Boolean))
+		return (src.parseHtml ? src.parseHtml(html) : src.parse(text.split('\n').map((c) => c.trim()).filter(Boolean)))
 			.filter((m) => !seen.has(m.id) && seen.add(m.id))
 			.map((m) => {
 				const base = PRICING_BASELINE[src.key].find((b) => b.id === m.id);

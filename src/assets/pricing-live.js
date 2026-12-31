@@ -69,6 +69,14 @@
         });
       });
 
+      var status = document.getElementById('pricing-source-summary');
+      if (status) {
+        var summary = Object.keys(PROVIDER_NAMES).map(function (key) {
+          var source = data.providerStatus && data.providerStatus[key] && data.providerStatus[key].source;
+          return PROVIDER_NAMES[key] + ': ' + (source === 'provider_table' ? 'provider table' : source === 'baseline' ? 'baseline fallback' : 'source unreported');
+        });
+        status.textContent = summary.join(' · ') + '. Unreturned rows remain published snapshots; check the provider before budgeting. Claude 5.6 fallback rows were checked 2026-12-31.';
+      }
       if (data.updated) {
         document.querySelectorAll('[data-live-updated]').forEach(function (el) {
           el.textContent = data.updated;
