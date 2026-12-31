@@ -53,3 +53,13 @@ test('OpenAI tiered tracker distinguishes short, long, 30m and 12h without accep
     assert.match(row, /≤272k: \$0.125 \/ \$0.25 \(30m \/ 12h\)<br>&gt;272k: \$0.25 \/ \$0.50/);
   }
 });
+
+test('tool tracker reports source check and upstream cache Age without claiming a publication date', async()=>{
+  const stamp='2026-12-31T12:00:00.000Z';
+  const el=await render({...pricing,providerStatus:{
+    openai:{source:'provider_table',checkedAt:stamp,upstreamAgeSeconds:21590},
+    anthropic:{source:'baseline',checkedAt:stamp,upstreamAgeSeconds:null,reason:'upstream_timeout'},
+  }});
+  assert.match(el.pricingBody.innerHTML,/Provider table · checked by Worker 2026-12-31T12:00:00\.000Z · reported upstream Age 21590s/);
+  assert.match(el.pricingBody.innerHTML,/Baseline fallback · checked 2026-12-31 · checked by Worker .*? · reported upstream Age unknown · request timed out/);
+});

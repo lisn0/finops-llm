@@ -88,7 +88,7 @@ globalThis.fetch = async () => ({ ok: true, json: async () => ({ data: fixture()
 assert.equal((await get('/api/releases')).status, 503, 'small feed must be rejected');
 
 // 9. /api/pricing still routes ahead of the new one
-globalThis.fetch = async () => ({ ok: true, text: async () => 'irrelevant' });
+globalThis.fetch = async () => new Response('irrelevant');
 const pricing = await get('/api/pricing');
 assert.equal(pricing.status, 200, '/api/pricing must keep working');
 const allBaseline = await pricing.json();
@@ -113,10 +113,10 @@ const validOpenAI = 'For models and service tiers with Long rates, use Short for
 
 globalThis.fetch = async (url) => {
   const host = new URL(url).hostname;
-  if (host === 'developers.openai.com') return { ok: true, text: async () => validOpenAI };
-  if (host === 'docs.grok.com') return { ok: false };
+  if (host === 'developers.openai.com') return new Response(validOpenAI);
+  if (host === 'docs.grok.com') return new Response('', { status: 503 });
   if (host === 'api-docs.deepseek.com') throw new Error('offline test');
-  return { ok: true, text: async () => '<p>Table layout changed</p>' };
+  return new Response('<p>Table layout changed</p>');
 };
 const mixed = await (await get('/api/pricing')).json();
 assert.equal(mixed.updated, allBaseline.updated, 'A successful parse does not change the baseline date');

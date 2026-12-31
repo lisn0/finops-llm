@@ -125,10 +125,10 @@ test('research tracker keeps both Short and inclusive Long prices in the live ce
   });
   const row={getAttribute:key=>key==='data-model'?m.id:null,querySelector:()=>({textContent:'xAI'}),querySelectorAll:()=>cells};
   const status={textContent:''};
-  runInNewContext(script,{document:{querySelectorAll:selector=>selector==='tr[data-model]'?[row]:[],querySelector:()=>row,getElementById:()=>status},fetch:async()=>({ok:true,json:async()=>({xai:[m],providerStatus:{xai:{source:'provider_table'}}})})});
+  runInNewContext(script,{document:{querySelectorAll:selector=>selector==='tr[data-model]'?[row]:[],querySelector:()=>row,getElementById:()=>status},fetch:async()=>({ok:true,json:async()=>({xai:[m],providerStatus:{xai:{source:'provider_table',checkedAt:'2026-12-31T12:00:00.000Z',upstreamAgeSeconds:21590}}})})});
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(cells[0].innerHTML,/&lt;200k: \$2\.00<br>≥200k: \$4\.00/);
   assert.match(cells[1].innerHTML,/&lt;200k: \$0\.50<br>≥200k: \$1\.00/);
   assert.match(cells[2].innerHTML,/&lt;200k: \$6\.00<br>≥200k: \$12\.00/);
-  assert.match(status.textContent,/xAI: provider table/);
+  assert.match(status.textContent,/xAI: provider table · checked by Worker 2026-12-31T12:00:00\.000Z · reported upstream Age 21590s/);
 });
