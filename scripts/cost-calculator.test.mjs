@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+const servicePricing = JSON.parse(readFileSync(new URL('../src/_data/serviceTierPricing.json', import.meta.url), 'utf8'));
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
@@ -12,13 +13,14 @@ const prices = {
   anthropic: [{ model: 'claude-test', input: 4, output: 8, cacheRead: 2 }],
 };
 
-function mount(pricing = prices) {
+function mount(pricing = prices, stamp = '2026-12-31T12:00:00Z') {
   const elements = Object.fromEntries(Object.entries({
     inputTokens: '100000', outputTokens: '0', requestsPerDay: '1', cacheHitRate: '0', cacheWriteShortRate: '0', cacheWriteExtendedRate: '0', cacheTokenSplit: '',
-    resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '', pricingCoverage: '',
+    resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '', pricingCoverage: '', serviceMode: 'standard', serviceModeHint: '',
   }).map(([id, value]) => [id, { value, innerHTML: '', textContent: '' }]));
   const downloads = [], revoked = [];
   let blob;
+  elements.serviceMode.addEventListener = (name, fn) => { elements.serviceMode[name] = fn; };
   elements.exportEstimate.addEventListener = (name, fn) => { elements.exportEstimate[name] = fn; };
   let timer = 0;
   const timers = new Map();
@@ -40,11 +42,11 @@ function mount(pricing = prices) {
       createObjectURL(value) { blob = value; return 'blob:local-export'; },
       revokeObjectURL(value) { revoked.push(value); },
     },
-    Date: class extends Date { static now() { return Date.parse('2026-12-31T12:00:00Z'); } },
+    Date: class extends Date { static now() { return Date.parse(stamp); } },
     setTimeout: fn => { timers.set(++timer, fn); return timer; },
     clearTimeout: id => { timers.delete(id); },
   };
-  runInNewContext(script.replace('{{ pricing | dump | safe }}', JSON.stringify(pricing)), context);
+  runInNewContext(script.replace('{{ pricing | dump | safe }}', JSON.stringify(pricing)).replace('{{ serviceTierPricing | dump | safe }}', JSON.stringify(servicePricing)), context);
   return {
     elements, downloads, revoked,
     replacePricing(prices) {
@@ -57,6 +59,7 @@ function mount(pricing = prices) {
         elements[id].input();
       }
     },
+    mode(value) { elements.serviceMode.value = value; elements.serviceMode.change(); },
     flush() { for (const [id, fn] of timers) { timers.delete(id); fn(); } },
   };
 }
@@ -162,7 +165,7 @@ test('calculator and CSV keep independently sourced rates labeled in a mixed res
   assert.match(c.elements.pricingCoverage.textContent, /Provider table: OpenAI/);
   assert.match(c.elements.pricingCoverage.textContent, /Baseline fallback: Anthropic/);
   c.elements.exportEstimate.click();
-  const csv = await c.downloads[0].blob.text();
+  const csv = await c.downloads.at(-1).blob.text();
   assert.match(csv, /"provider_rate_source"/);
   assert.match(csv, /"OpenAI"[^\r\n]+"provider table"/);
   assert.match(csv, /"Anthropic"[^\r\n]+"baseline fallback"/);
@@ -176,7 +179,7 @@ test('Claude 5.6 estimates use exact rates and label verified fallback date only
   assert.match(c.elements.resultsBody.innerHTML, /Claude Opus 5\.6[\s\S]*?\$120\.00/);
   assert.match(c.elements.resultsBody.innerHTML, /Claude Sonnet 5\.6[\s\S]*?\$60\.00/);
   c.elements.exportEstimate.click();
-  const csv = await c.downloads[0].blob.text();
+  const csv = await c.downloads.at(-1).blob.text();
   assert.match(csv, /row_verified_on/);
   assert.match(csv, /"Claude Opus 5\.6"[^\n]*"embedded snapshot","2026-12-31","standard"/);
   assert.match(csv, /excludes separate cache storage charges, unsupported long-context rates/);
@@ -190,7 +193,7 @@ function csvFields(line) {
 async function records(c) {
   c.flush();
   c.elements.exportEstimate.click();
-  const csv = await c.downloads[0].blob.text();
+  const csv = await c.downloads.at(-1).blob.text();
   const [header, ...lines] = csv.trim().split('\r\n');
   const keys = csvFields(header);
   return lines.map(line => Object.fromEntries(csvFields(line).map((v,i) => [keys[i],v])));
@@ -200,7 +203,7 @@ async function lunaRow(values, model = luna) {
   c.input(values);
   c.flush();
   c.elements.exportEstimate.click();
-  const csv = await c.downloads[0].blob.text();
+  const csv = await c.downloads.at(-1).blob.text();
   const [header, ...lines] = csv.trim().split('\r\n');
   const keys = csvFields(header);
   const line = lines.find(s => s.startsWith('"GPT-6 Luna"'));
@@ -357,4 +360,85 @@ test('over-allocated or invalid shares clear prices and invalidate download; wri
   c.flush();
   assert.equal(c.elements.exportEstimate.disabled,false);
   assert.match(c.elements.summary.innerHTML,/No net cache-cost difference/);
+});
+
+function closeCost(value, expected) {
+  assert.ok(Math.abs(Number(value)-expected)<1e-8, `expected ${expected}, got ${value}`);
+}
+async function serviceRow(provider, model, mode, workload, stamp) {
+  const c = mount({updated:officialRates.updated,[provider]:[model]}, stamp);
+  c.input(workload); c.mode(mode);
+  const [row] = await records(c);
+  return {c,row};
+}
+const mixedLuna = {inputTokens:300000,outputTokens:10000,requestsPerDay:1000,cacheHitRate:30,cacheWriteShortRate:20,cacheWriteExtendedRate:10};
+test('OpenAI service rates price all four input categories at Long rates and compare against same dated Standard', async () => {
+  for (const [mode,expected,write,extended] of [['batch',949.5,.125,.25],['flex',949.5,.125,.25],['fast',3798,.5,1]]) {
+    const {c,row} = await serviceRow('openai',luna,mode,mixedLuna);
+    closeCost(row.monthly_usd,expected); closeCost(row.reference_standard_monthly_usd,1899);
+    closeCost(row.monthly_change_vs_reference_standard_usd,expected-1899);
+    assert.equal(row.pricing_tier,'long'); assert.equal(row.cache_write_short_usd_per_million,String(write));
+    assert.equal(row.cache_write_extended_usd_per_million,String(extended)); assert.equal(row.service_mode,mode);
+    assert.equal(row.pricing_source,'service-mode snapshot'); assert.equal(row.pricing_snapshot_date,'2026-12-31');
+    assert.match(row.rate_source_url,/developers.openai.com/);
+    assert.match(c.elements.resultsBody.innerHTML,/vs dated Standard/);
+  }
+  for(const [input,tier,total] of [[272000,'short',585],[272001,'long',1132.50375]]) {
+    const {row}=await serviceRow('openai',luna,'batch',{inputTokens:input,outputTokens:10000,requestsPerDay:1000,cacheWriteShortRate:100});
+    assert.equal(row.pricing_tier,tier); closeCost(row.monthly_usd,total);
+  }
+});
+test('xAI Batch is 20% off, includes cached tokens at the inclusive 200k tier and Priority costs twice Standard', async () => {
+  const grok=officialRates.xai.find(m=>m.id==='grok-4-7');
+  for(const [input,mode,tier,total,reference] of [[199999,'batch','short',7439.952,9299.94],[200000,'batch','long',14880,18600],[200000,'priority','long',37200,18600]]) {
+    const {row}=await serviceRow('xai',grok,mode,{inputTokens:input,outputTokens:10000,requestsPerDay:1000,cacheHitRate:50});
+    assert.equal(row.pricing_tier,tier); closeCost(row.monthly_usd,total); closeCost(row.reference_standard_monthly_usd,reference);
+  }
+});
+test('Anthropic batch combines documented cache-write and read discounts; Fast eligibility is model-specific', async () => {
+  for(const [short,extended,expected] of [[10,0,1020],[0,10,1470]]) {
+    const {row}=await serviceRow('anthropic',opus,'batch',{inputTokens:100000,outputTokens:0,requestsPerDay:1000,cacheHitRate:90,cacheWriteShortRate:short,cacheWriteExtendedRate:extended});
+    closeCost(row.monthly_usd,expected); closeCost(row.reference_standard_monthly_usd,expected*2);
+  }
+  const opus55=officialRates.anthropic.find(m=>m.id==='opus-5-5');
+  const c=mount({updated:officialRates.updated,anthropic:[opus,opus55]});
+  c.input({inputTokens:100000,outputTokens:0,requestsPerDay:1000,cacheHitRate:90,cacheWriteShortRate:10});c.mode('fast');
+  const rows=await records(c), fast=rows.find(r=>r.model===opus55.model), unavailable=rows.find(r=>r.model===opus.model);
+  closeCost(fast.monthly_usd,Number(fast.reference_standard_monthly_usd)*2);
+  assert.equal(unavailable.monthly_usd,''); assert.match(unavailable.estimate_status,/Fast rate unavailable/);
+});
+test('Google actual Batch, Flex and Priority rates change at January boundary; cached-read prices are not universally discounted', async () => {
+  const flash=officialRates.google.find(m=>m.id==='gemini-3-8-flash');
+  const workload={inputTokens:100000,outputTokens:10000,requestsPerDay:1000,cacheHitRate:50};
+  for(const [mode,oldCost,newCost] of [['batch',1181.25,2362.5],['flex',1181.25,2362.5],['priority',4252.5,8505]]) {
+    for(const [stamp,expected,ref] of [['2026-12-31T23:59:59Z',oldCost,2362.5],['2027-01-01T00:00:00Z',newCost,4725]]) {
+      const {row}=await serviceRow('google',flash,mode,workload,stamp);
+      closeCost(row.monthly_usd,expected); closeCost(row.reference_standard_monthly_usd,ref);
+      assert.equal(row.scheduled_rate_effective_from,stamp.startsWith('2027') ? '2027-01-01' : '');
+    }
+  }
+  const lite=officialRates.google.find(m=>m.id==='gemini-3-5-flash-lite');
+  for(const [mode,cost] of [['batch',45],['flex',60]]) {
+    const {row}=await serviceRow('google',lite,mode,{inputTokens:100000,outputTokens:0,requestsPerDay:1000,cacheHitRate:100});
+    closeCost(row.monthly_usd,cost);closeCost(row.reference_standard_monthly_usd,90);
+  }
+});
+test('unsupported combinations remain unpriced with no fallback; switching to Standard restores current feed and coverage',async()=>{
+  const astra=officialRates.openai.find(m=>m.id==='gpt-6-3-astra');
+  const changed={...luna,input:.11,longContext:{...luna.longContext,input:.21}};
+  const c=mount({updated:officialRates.updated,openai:[changed,astra],deepseek:[{model:'DeepSeek sample',id:'deepseek-sample',input:1,output:2}]});
+  c.input(mixedLuna); c.mode('flex');
+  const rows=await records(c),priced=rows.find(r=>r.model==='GPT-6 Luna');
+  closeCost(priced.monthly_usd,949.5);closeCost(priced.reference_standard_monthly_usd,1899);
+  for(const model of ['GPT-6.3 Astra','DeepSeek sample']) {
+    const row=rows.find(r=>r.model===model); assert.equal(row.monthly_usd,'');
+    assert.match(row.estimate_status,/Flex rate unavailable/);
+  }
+  assert.match(c.elements.pricingCoverage.textContent,/same-snapshot Standard/);
+  c.mode('standard');
+  const std=(await records(c)).find(r=>r.model==='GPT-6 Luna');
+  assert.equal(std.input_usd_per_million,'0.21');assert.equal(std.reference_standard_monthly_usd,'');
+  assert.doesNotMatch(c.elements.pricingCoverage.textContent,/same-snapshot Standard/);
+  c.mode('unsupported');c.flush();
+  assert.equal(c.elements.exportEstimate.disabled,true);assert.match(c.elements.summary.textContent,/Choose a supported processing mode/);
 });

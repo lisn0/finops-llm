@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+const servicePricing = JSON.parse(readFileSync(new URL('../src/_data/serviceTierPricing.json', import.meta.url), 'utf8'));
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import worker from '../src/worker.js';
@@ -117,9 +118,9 @@ test('both dated embedded tracker and calculator use the scheduled prices during
   const tracker = scriptFrom('tools/llm-api-pricing-tracker.njk', /<script>([\s\S]*?)<\/script>/);
   for (const stamp of [before, after]) {
     const date = fakeDate(stamp);
-    const elements = Object.fromEntries(Object.entries({ inputTokens:'100000', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', cacheWriteShortRate:'0', cacheWriteExtendedRate:'0', cacheTokenSplit:'', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'' }).map(([id,value]) => [id, {value, innerHTML:'',textContent:'',addEventListener(){}}]));
+    const elements = Object.fromEntries(Object.entries({ inputTokens:'100000', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', cacheWriteShortRate:'0', cacheWriteExtendedRate:'0', cacheTokenSplit:'', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'', serviceMode:'standard', serviceModeHint:'' }).map(([id,value]) => [id, {value, innerHTML:'',textContent:'',addEventListener(){}}]));
     const ctx = { document:{getElementById:id=>elements[id], querySelectorAll:()=>[]}, Date:date, fetch:async()=>({ok:false}), setTimeout() {}, clearTimeout(){} };
-    runInNewContext(calculator.replace('{{ pricing | dump | safe }}', JSON.stringify({updated:baseline.updated,google})),ctx);
+    runInNewContext(calculator.replace('{{ pricing | dump | safe }}', JSON.stringify({updated:baseline.updated,google})).replace('{{ serviceTierPricing | dump | safe }}', JSON.stringify(servicePricing)),ctx);
     const result = runInNewContext('MODELS.find(m=>m.name === "Gemini 3.8 Flash")',ctx);
     assert.deepEqual([result.inputPrice,result.outputPrice,result.cacheReadPrice],stamp===before?[.75,3.75,.075]:[1.5,7.5,.15]);
     const monthly = runInNewContext('estimate.results.find(m=>m.name === "Gemini 3.8 Flash").monthlyCost',ctx);

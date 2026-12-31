@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+const servicePricing = JSON.parse(readFileSync(new URL('../src/_data/serviceTierPricing.json', import.meta.url), 'utf8'));
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
 import worker from '../src/worker.js';
@@ -65,9 +66,9 @@ test('partial, malformed, shifted, wrong-unit, duplicated or mislabeled tier sou
 function calculator(data, workload){
   const markup=readFileSync(new URL('../src/tools/llm-cost-calculator.njk',import.meta.url),'utf8');
   const script=markup.match(/<script>(\s*\/\/ Same source[\s\S]*?)<\/script>/)[1];
-  const elements=Object.fromEntries(Object.entries({ inputTokens:'199999', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', cacheWriteShortRate:'0', cacheWriteExtendedRate:'0', cacheTokenSplit:'', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'', ...workload }).map(([id,value])=>[id,{value,innerHTML:'',textContent:'',addEventListener(){}}]));
+  const elements=Object.fromEntries(Object.entries({ inputTokens:'199999', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', cacheWriteShortRate:'0', cacheWriteExtendedRate:'0', cacheTokenSplit:'', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'', serviceMode:'standard', serviceModeHint:'', ...workload }).map(([id,value])=>[id,{value,innerHTML:'',textContent:'',addEventListener(){}}]));
   const ctx={document:{getElementById:id=>elements[id],querySelectorAll:()=>[]},fetch:async()=>({ok:false}),setTimeout(){},clearTimeout(){}};
-  runInNewContext(script.replace('{{ pricing | dump | safe }}',JSON.stringify(data)),ctx);
+  runInNewContext(script.replace('{{ pricing | dump | safe }}',JSON.stringify(data)).replace('{{ serviceTierPricing | dump | safe }}', JSON.stringify(servicePricing)),ctx);
   return {elements,context:ctx,get result(){return runInNewContext('estimate?.results.find(m=>m.id === "grok-4-7")',ctx);}};
 }
 
