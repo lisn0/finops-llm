@@ -325,7 +325,7 @@ test('fractional shares reproduce OpenAI official 12k-input example and rounding
 });
 
 test('unsupported writes, missing explicit reads and missing Long write fields stay unpriced, never free', async () => {
-  const google=officialRates.google[0];
+  const google=officialRates.google.find(m=>m.id==='gemini-3-8-flash');
   const badLong={...luna,longContext:{...luna.longContext,cacheWrite30m:undefined}};
   const legacy={model:'Legacy OpenAI cache',input:.1,output:.5,cacheRead:.01,cacheWrite5m:.125};
   const c=mount({updated:prices.updated,anthropic:[opus],openai:[badLong,legacy],google:[google],deepseek:[{model:'Unknown reads',input:1,output:2}]});
@@ -500,4 +500,47 @@ test('Haiku documented context/output caps and unsupported modes stay unpriced; 
   assert.equal(priced.pricing_tier,'long');assert.equal(priced.input_usd_per_million,'0.5');
   c.mode('fast');c.flush();
   assert.match(c.elements.resultsBody.innerHTML,/Fast rate unavailable for this model/);
+});
+
+test('Gemini 4 January 12 policy charges the selected tier input rate before and 1.25x after; Batch remains ordinary input',async()=>{
+  const carbon=officialRates.google.find(m=>m.id==='gemini-4-carbon');
+  const workload={inputTokens:100000,outputTokens:10000,requestsPerDay:1000,cacheHitRate:50,cacheWriteShortRate:25};
+  for(const [stamp,paid] of [['2027-01-11T23:59:59Z',false],['2027-01-12T00:00:00Z',true]]) {
+    for(const [mode,base,oldTotal,newTotal] of [['standard',4,12300,13050],['batch',2,6150,6150],['flex',2,6150,6525],['priority',7.2,22140,23490]]) {
+      const {row,c}=await serviceRow('google',carbon,mode,workload,stamp);
+      closeCost(row.monthly_usd,paid?newTotal:oldTotal);
+      closeCost(row.cache_write_short_usd_per_million,paid&&mode!=='batch'?base*1.25:base);
+      assert.equal(row.cache_write_policy,mode==='batch'?'batch_implicit_no_surcharge':paid?'paid_implicit_write':'implicit_no_surcharge');
+      assert.equal(row.cache_write_policy_effective_from,'2027-01-12');
+      assert.match(row.cache_write_policy_source_url,/aistudio.google.com\/docs\/caching/);
+      assert.equal(row.cache_write_policy_verified_on,'2026-12-31');
+      assert.equal(row.cache_minimum_prompt_tokens,'4096');
+      assert.equal(row.cache_write_extended_usd_per_million,'');
+      if(mode!=='standard')closeCost(row.reference_standard_monthly_usd,paid?13050:12300);
+      assert.match(c.elements.resultsBody.innerHTML,mode==='batch'?/Batch: ordinary input, no write surcharge/:paid?/1.25× input \(paid implicit write\)/:/Ordinary input until Jan 12/);
+    }
+  }
+});
+test('Gemini implicit cache write schedule scopes exact model IDs, does not invent extended TTLs, and honors minimum input and no-write workloads',async()=>{
+  const ids=officialRates.googleCacheWritePolicy.modelIds;
+  assert.deepEqual(ids,['gemini-4-carbon','gemini-4-neon','gemini-helium','gemini-4-hydrogen']);
+  for(const id of ids){
+    const model=officialRates.google.find(m=>m.id===id);
+    const {row}=await serviceRow('google',model,'standard',{inputTokens:100000,outputTokens:0,requestsPerDay:1000,cacheWriteShortRate:100},'2027-01-12T00:00:00Z');
+    closeCost(row.monthly_usd,model.input*1.25*3000);
+    closeCost(row.cache_read_usd_per_million,model.input*.05);
+  }
+  const carbon=officialRates.google.find(m=>m.id==='gemini-4-carbon'), old=officialRates.google.find(m=>m.id==='gemini-3-8-flash');
+  const c=mount({updated:officialRates.updated,google:[carbon,old]},'2027-01-12T00:00:00Z');
+  c.input({inputTokens:4095,cacheWriteShortRate:100});c.flush();
+  assert.match(c.elements.resultsBody.innerHTML,/requires at least 4,096 input tokens/);
+  c.input({inputTokens:4096});c.flush();
+  const rows=await records(c);
+  assert.equal(rows.find(r=>r.model===carbon.model).estimate_status,'estimated');
+  assert.equal(rows.find(r=>r.model===old.model).estimate_status,'Short-lived cache writes not priced for this provider');
+  c.input({cacheWriteShortRate:0,cacheWriteExtendedRate:10});c.flush();
+  assert.match(c.elements.resultsBody.innerHTML,/Extended-lived cache writes not priced/);
+  c.input({inputTokens:100000,requestsPerDay:1000,cacheWriteExtendedRate:0,cacheHitRate:50});
+  const optOut=(await records(c)).find(r=>r.model===carbon.model);
+  closeCost(optOut.monthly_usd,6300); // existing reads still priced at .05x; no new write tokens.
 });

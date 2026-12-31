@@ -38,9 +38,23 @@ function providerReceipt(status) {
   }
   function row(id) { return document.querySelector('tr[data-model="' + id + '"]'); }
 
+  // Static Gemini 4 policy cells retain both announced prices and select
+  // the appropriate current value for sorting; no live response is needed.
+  function renderGeminiWrite(cell, base, next, date) {
+    if (!ok(base) || !ok(next) || !date) return;
+    var active = utcDate >= date ? next : base;
+    cell.setAttribute('data-val', active);
+    cell.innerHTML = 'Through Jan 11: ' + fmt('price',base) + '<br>From Jan 12: ' + fmt('price',next) +
+      ' (5m min, implicit)<br><small>Current: ' + fmt('price',active) + '</small>';
+  }
+
   // Update the two published Google promo rows even if the API is offline.
   var utcDate = new Date(Date.now()).toISOString().slice(0, 10);
   Array.prototype.forEach.call(rows, function (tr) {
+    Array.prototype.forEach.call(tr.querySelectorAll('[data-gemini-write-effective]'), function(cell) {
+      var date=cell.getAttribute('data-gemini-write-effective');
+      if(date) renderGeminiWrite(cell,Number(cell.getAttribute('data-gemini-write-base')),Number(cell.getAttribute('data-gemini-write-next')),date);
+    });
     var date = tr.getAttribute('data-next-effective');
     if (!date || utcDate < date) return;
     Array.prototype.forEach.call(tr.querySelectorAll('[data-next-val]'), function (cell) {
@@ -106,6 +120,14 @@ function providerReceipt(status) {
           tr.querySelectorAll('[data-f]').forEach(function (cell) {
             var f = cell.getAttribute('data-f');
             var v = m[f];
+            if (key === 'google' && f === 'cacheWriteShort') {
+              // Keep a static known policy when an older API payload omitted
+              // the new fields; use exact live base rate only if numeric.
+              var policyDate=cell.getAttribute('data-gemini-write-effective');
+              var multiplier=Number(cell.getAttribute('data-gemini-write-multiplier'));
+              if(policyDate && ok(m.input) && multiplier >= 1) renderGeminiWrite(cell,m.input,m.input*multiplier,policyDate);
+              return;
+            }
             var haiku = key === 'anthropic' && m.id === 'haiku-5-5';
             if ((haiku && f !== 'context') || (key === 'openai' && f !== 'context') || (key === 'xai' && ['input', 'output', 'cacheRead'].indexOf(f) !== -1)) {
               if (!ok(v) || !ok(m.longContext[f])) return;

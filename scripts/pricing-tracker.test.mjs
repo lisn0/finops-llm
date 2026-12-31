@@ -10,7 +10,7 @@ const pricing = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', imp
 
 async function render(payload) {
   const elements = Object.fromEntries(['pricingGrid', 'pricingBody', 'lastUpdated'].map(id => [id, { innerHTML: '', textContent: '' }]));
-  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.anthropic | dump | safe }}', JSON.stringify(pricing.anthropic)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)).replace('{{ pricing.xai | dump | safe }}', JSON.stringify(pricing.xai)), {
+  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)).replace('{{ pricing.anthropic | dump | safe }}', JSON.stringify(pricing.anthropic)).replace('{{ pricing.googleCacheWritePolicy | dump | safe }}', JSON.stringify(pricing.googleCacheWritePolicy)).replace('{{ pricing.google | dump | safe }}', JSON.stringify(pricing.google)).replace('{{ pricing.xai | dump | safe }}', JSON.stringify(pricing.xai)), {
     document: { getElementById: id => elements[id] },
     fetch: async () => ({ ok: !!payload, json: async () => payload }),
   });
@@ -85,4 +85,27 @@ test('both published and hydrated tracker preserve Haiku 5.5 tiers and both writ
   assert.match(cells[0].innerHTML,/≤100k: \$0\.10<br>&gt;100k: \$0\.50/);
   assert.match(cells[3].innerHTML,/≤100k: \$0\.125 \/ \$0\.20 \(5m \/ 1h\)<br>&gt;100k: \$0\.625 \/ \$1\.00 \(5m \/ 1h\)/);
   assert.match(status.textContent,/Anthropic: provider table/);
+});
+
+test('Gemini 4 trackers disclose announced dates, exact Standard prices, and active current rate',async()=>{
+  const carbon=pricing.google.find(m=>m.id==='gemini-4-carbon');
+  for(const stamp of ['2027-01-11T23:59:59Z','2027-01-12T00:00:00Z']){
+    const paid=stamp.startsWith('2027-01-12');
+    const date=class extends Date{static now(){return Date.parse(stamp)}};
+    const elements=Object.fromEntries(['pricingGrid','pricingBody','lastUpdated'].map(id=>[id,{innerHTML:'',textContent:''}]));
+    let rendered=script;
+    for(const key of ['anthropic','openai','google','xai','googleCacheWritePolicy']) rendered=rendered.replace(`{{ pricing.${key} | dump | safe }}`,JSON.stringify(pricing[key]));
+    runInNewContext(rendered,{document:{getElementById:id=>elements[id]},Date:date,fetch:async()=>({ok:true,json:async()=>pricing})});
+    await new Promise(resolve=>setImmediate(resolve));
+    const row=elements.pricingBody.innerHTML.match(/<tr>\s*<td><strong>Gemini Carbon<\/strong>[\s\S]*?<\/tr>/)[0];
+    assert.match(row,/Through Jan 11: \$4\.00<br>From Jan 12: \$5\.00 \(5m min, implicit\)/);
+    assert.match(row,paid?/Current: \$5\.00/:/Current: \$4\.00/);
+    const attrs={'data-f':'cacheWriteShort','data-val':'4','data-gemini-write-base':'4','data-gemini-write-next':'5','data-gemini-write-effective':'2027-01-12'};
+    const cell={innerHTML:'published',getAttribute:k=>attrs[k],setAttribute:(k,v)=>{attrs[k]=String(v)}};
+    const tr={getAttribute:k=>k==='data-model'?carbon.id:null,querySelector:()=>({textContent:'Google'}),querySelectorAll:()=>[cell]};
+    const liveScript=readFileSync(new URL('../src/assets/pricing-live.js',import.meta.url),'utf8');
+    runInNewContext(liveScript,{document:{querySelectorAll:s=>s==='tr[data-model]'?[tr]:[],querySelector:()=>tr,getElementById:()=>null},Date:date,fetch:async()=>({ok:false})});
+    assert.equal(attrs['data-val'],paid?'5':'4');
+    assert.match(cell.innerHTML,paid?/Current: \$5\.00/:/Current: \$4\.00/);
+  }
 });

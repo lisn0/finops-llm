@@ -422,6 +422,7 @@ function logAiCrawler(request, env, url) {
  */
 const PRICING_BASELINE = {
 	updated: '2026-09-23',
+	googleCacheWritePolicy: {"modelIds":["gemini-4-carbon","gemini-4-neon","gemini-helium","gemini-4-hydrogen"],"effectiveFrom":"2027-01-12","writeMultiplier":1.25,"readMultiplier":0.05,"minimumPromptTokens":4096,"minimumTtl":"5m","batchExempt":true,"verifiedOn":"2026-12-31","sourceUrl":"https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes"},
 	source: 'https://platform.claude.com/docs/en/about-claude/pricing',
 	anthropic: [
 		{ id: 'opus-5-6', model: 'Claude Opus 5.6', input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8, context: 1000000, verifiedOn: '2026-12-31' },
@@ -653,6 +654,7 @@ async function servePricing() {
 			maxAge = Math.min(maxAge, observation.maxAge ?? PRICING_RETRY_SECONDS);
 		}
 	});
+	payload.google = payload.google.map(model => applyGeminiCacheWritePolicy(model, date));
 	return new Response(JSON.stringify(payload), {
 		headers: {
 			'Content-Type': 'application/json; charset=utf-8',
@@ -845,6 +847,21 @@ function applyGoogleRateDate(model, date) {
 		: model;
 }
 function googleFallback(date) { return PRICING_BASELINE.google.map(model => applyGoogleRateDate(model, date)); }
+// Gemini 4 implicit cache writes were ordinary input until the announced
+// paid-write date. This is the Standard price feed; no Batch surcharge.
+function applyGeminiCacheWritePolicy(model, date) {
+	const policy = PRICING_BASELINE.googleCacheWritePolicy;
+	if (!policy.modelIds.includes(model.id)) return model;
+	const paid = date >= policy.effectiveFrom;
+	return { ...model,
+		cacheWriteShort: paid ? model.input * policy.writeMultiplier : model.input,
+		cacheWriteShortNext: model.input * policy.writeMultiplier,
+		cacheWriteShortEffectiveFrom: policy.effectiveFrom,
+		cacheWriteShortTtl: paid ? '5m minimum (implicit)' : 'implicit (no guaranteed minimum)',
+		cacheWritePolicyPhase: paid ? 'paid_implicit_write' : 'implicit_no_surcharge',
+	};
+}
+
 
 const GOOGLE_TEXT_NAME = /^Gemini (?:Carbon|Neon|Helium|Hydrogen|[0-9.]+ (?:Pro|Flash|Flash-Lite)(?: Preview)?)$/;
 const GOOGLE_PRICE = '\\$([0-9]+(?:\\.[0-9]+)?)';

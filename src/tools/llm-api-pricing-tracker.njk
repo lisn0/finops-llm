@@ -123,7 +123,7 @@
 <h2>Context windows are a ceiling, not a target</h2>
 <p>The context column shows the maximum a model accepts. It is not a budget to fill. Cost scales with what you actually send, and retrieval that grows context faster than it improves answers is one of the most common causes of a bill that rises without the product getting better. Measure the p95 context length you send in production; that number, not the ceiling, is what your invoice reflects.</p>
 <h2>How we track prices</h2>
-  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. Worker check timestamps and upstream HTTP Age (when reported) are request observations, not price-publication dates. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude Haiku 5.5 uses whole-request Short rates through 100k billed input tokens, Long above 100k including cache reads and writes; the table includes both cache-write TTLs for Haiku. Verify rates before budgeting. Other Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
+  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. Worker check timestamps and upstream HTTP Age (when reported) are request observations, not price-publication dates. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude Haiku 5.5 uses whole-request Short rates through 100k billed input tokens, Long above 100k including cache reads and writes; the table includes both cache-write TTLs for Haiku. Verify rates before budgeting. Other Claude cache writes shown are 5-minute rates. Gemini 4 Standard cache creation costs ordinary input through January 11, 2027, and 1.25× input from January 12 (UTC convention; minimum 5-minute implicit TTL). Batch stays at ordinary input. <a href="https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes">Google caching policy</a>. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
   <p>Original snapshot date (not a guarantee of price freshness): <span id="lastUpdated">2026-09-22</span>. Claude 5.6 and OpenAI flagship fallback rows were checked on 2026-12-31. See <a href="/tools/llm-cost-calculator">workload calculator</a> for selected OpenAI tiers.</p>
 </div>
 
@@ -261,13 +261,14 @@
 
 <script>
 let UPDATED = "2026-09-22";
+const GEMINI_CACHE_POLICY = {{ pricing.googleCacheWritePolicy | dump | safe }};
 const PROVIDERS = [
   { name: "OpenAI", color: "#00A67E", models: ({{ pricing.openai | dump | safe }}).map(openaiModel) },
   { name: "Anthropic", color: "#D97757", models: ({{ pricing.anthropic | dump | safe }}).map(anthropicModel) },
   { name: "Google", color: "#4285F4", models: ({{ pricing.google | dump | safe }}).map(m => {
     const next = m.nextRates;
     const rates = next && new Date(Date.now()).toISOString().slice(0, 10) >= next.effectiveFrom ? next : m;
-    return { id: m.id, name: m.model, input: rates.input, output: rates.output, cacheRead: rates.cacheRead, context: "—", verifiedOn: m.verifiedOn };
+    return { id: m.id, name: m.model, input: rates.input, output: rates.output, cacheRead: rates.cacheRead, context: "—", verifiedOn: m.verifiedOn, ...geminiWriteRates(m.id,rates.input) };
   }) },
   { name: "xAI", color: "#A1A1AA", models: ({{ pricing.xai | dump | safe }}).map(xaiModel) },
   { name: "Meta", color: "#0668E1", models: [
@@ -306,7 +307,16 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;'
 const numeric = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const usd = v => '$' + (Math.round(v * 100) === v * 100 ? v.toFixed(2) : v);
 
+function geminiWriteRates(id,input) {
+  if (!GEMINI_CACHE_POLICY.modelIds.includes(id)) return {};
+  const paid = new Date(Date.now()).toISOString().slice(0,10) >= GEMINI_CACHE_POLICY.effectiveFrom;
+  return { geminiWriteBase:input, geminiWriteNext:input*GEMINI_CACHE_POLICY.writeMultiplier, cacheWrite:paid ? input*GEMINI_CACHE_POLICY.writeMultiplier : input };
+}
 function rate(m, field) {
+  if (field === 'cacheWrite' && typeof m.geminiWriteBase === 'number') {
+    return 'Through Jan 11: ' + usd(m.geminiWriteBase) + '<br>From Jan 12: ' + usd(m.geminiWriteNext) + ' (5m min, implicit)' +
+      '<br><small>Current: ' + usd(m.cacheWrite) + '</small>';
+  }
   const haiku = m.id === 'haiku-5-5';
   if (m.provider !== 'OpenAI' && m.provider !== 'xAI' && !haiku) return numeric(m[field]) ? usd(m[field]) : '—';
   if (m.provider === 'xAI' && field === 'cacheWrite') return '—';
@@ -401,6 +411,7 @@ fetch('/api/pricing').then(r => r.ok ? r.json() : null).then(d => {
       ...(m.id === 'haiku-5-5' ? { longContext:m.longContext, cacheWrite1h:m.cacheWrite1h } : {}),
       cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: p.name === 'OpenAI' ? m.cacheWrite30m : (numeric(m.cacheWrite5m) ? m.cacheWrite5m : null),
       context: !numeric(m.context) || !m.context ? '—' : m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K',
+      ...(p.name === 'Google' ? geminiWriteRates(m.id,m.input) : {}),
     }));
     changed = true;
   });

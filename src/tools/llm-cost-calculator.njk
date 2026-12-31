@@ -124,7 +124,7 @@
       <div class="input-group">
         <label for="cacheWriteShortRate">Short-lived writes (% of input)</label>
         <input type="number" id="cacheWriteShortRate" value="0" min="0" max="100" step="any" aria-describedby="cacheWriteShort-hint">
-        <span class="hint" id="cacheWriteShort-hint">Anthropic 5 min · OpenAI 30 min</span>
+        <span class="hint" id="cacheWriteShort-hint">Anthropic 5 min · OpenAI 30 min · Gemini 4 implicit (5 min minimum from Jan 12, 2027)</span>
       </div>
       <div class="input-group">
         <label for="cacheWriteExtendedRate">Extended-lived writes (% of input)</label>
@@ -192,6 +192,7 @@
 <h2>How to enter cached input</h2>
 <p>Use measured billed input categories, not a guessed cache-hit target. Reads, short-lived writes, extended-lived writes and uncached input are mutually exclusive. Their shares may total up to 100%; the remaining tokens are uncached. Whole-token counts are rounded in read, short-write, extended-write order, capped at the total input. The displayed split is exactly what is billed in this estimate.</p>
 <p>The calculator supports both write TTLs for <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> (5 minutes and 1 hour) and <a href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI</a> (30 minutes and 12 hours). The TTLs are different: the same write share is not a guarantee of the same cache retention. Models without a published rate for a requested billed category are marked unpriced, rather than assigned a zero or guessed rate. The estimate does not infer cache hits from TTLs, simulate cache retention, or include separate cache storage charges.</p>
+<p><strong>Gemini 4 implicit cache creation:</strong> Carbon, Neon, Helium and Hydrogen change from ordinary input billing to 1.25× the selected service tier’s input rate on January 12, 2027 (UTC date convention; provider does not specify a timezone). Reads remain at 0.05× for these models. Batch is excluded from the surcharge and new cache writes still cost the ordinary Batch input rate. Google’s implicit-cache prompt floor is 4,096 tokens; no minimum retention is assumed before the change, no explicit extended-write charge or separate storage fee is modeled. The default 5-minute minimum afterward is not a forecast of cache hits. To estimate an opted-out workload, disable new writes on each actual request and enter no new write tokens here (existing reads can still be billed as reads). Batch does not accept a per-request opt-out setting. <a href="https://aistudio.google.com/docs/caching#gemini-4-caching-pricing-changes">Google's announced caching policy</a>.</p>
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
@@ -431,7 +432,7 @@ function estimateCsv(snapshot) {
     'cache_write_short_pct', 'cache_write_extended_pct', 'uncached_input_tokens_per_request',
     'cache_read_tokens_per_request', 'cache_write_short_tokens_per_request', 'cache_write_extended_tokens_per_request',
     'cache_write_short_ttl', 'cache_write_extended_ttl', 'cache_write_short_usd_per_million', 'cache_write_extended_usd_per_million',
-    'service_mode', 'rate_source_url', 'reference_standard_monthly_usd', 'monthly_change_vs_reference_standard_usd', 'reference_standard_verified_on', 'scheduled_rate_effective_from', 'provider_attempt_checked_at', 'provider_upstream_reported_age_seconds', 'provider_fallback_reason'
+    'service_mode', 'rate_source_url', 'reference_standard_monthly_usd', 'monthly_change_vs_reference_standard_usd', 'reference_standard_verified_on', 'scheduled_rate_effective_from', 'provider_attempt_checked_at', 'provider_upstream_reported_age_seconds', 'provider_fallback_reason', 'cache_write_policy', 'cache_write_policy_effective_from', 'cache_write_policy_source_url', 'cache_write_policy_verified_on', 'cache_minimum_prompt_tokens'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
@@ -445,7 +446,7 @@ function estimateCsv(snapshot) {
     r.unavailableReason || r.cacheWriteShortPrice === null ? '' : r.cacheWriteShortPrice,
     r.unavailableReason || r.cacheWriteExtendedPrice === null ? '' : r.cacheWriteExtendedPrice,
     snapshot.serviceMode, r.rateSourceUrl || '',
-    r.referenceStandardMonthly ?? '', r.changeVsStandardMonthly ?? '', r.referenceStandardMonthly !== undefined ? SERVICE_PRICING.verifiedOn : '', r.rateEffectiveFrom || '', r.providerReceipt?.checkedAt || '', r.providerReceipt?.age ?? '', r.providerReceipt?.reason || ''
+    r.referenceStandardMonthly ?? '', r.changeVsStandardMonthly ?? '', r.referenceStandardMonthly !== undefined ? SERVICE_PRICING.verifiedOn : '', r.rateEffectiveFrom || '', r.providerReceipt?.checkedAt || '', r.providerReceipt?.age ?? '', r.providerReceipt?.reason || '', r.cacheWritePolicyPhase || '', r.googleCacheWritePolicy?.effectiveFrom || '', r.googleCacheWritePolicy?.sourceUrl || '', r.googleCacheWritePolicy?.verifiedOn || '', r.googleCacheWritePolicy?.minimumPromptTokens || ''
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -581,7 +582,22 @@ function splitCacheTokens(inputTokens, readRate, shortRate, extendedRate) {
   return { uncached: remaining, read, shortWrite, extendedWrite };
 }
 
+function applyGeminiCacheWritePolicy(model, mode) {
+  const policy = SERVICE_PRICING.providers.google.cacheWritePolicy;
+  if (model.unavailableReason || model.providerKey !== 'google' || !policy.modelIds.includes(model.id)) return model;
+  const paid = mode !== 'batch' && new Date(Date.now()).toISOString().slice(0, 10) >= policy.effectiveFrom;
+  return { ...model, googleCacheWritePolicy: policy,
+    cacheWriteShortPrice: paid ? model.inputPrice * policy.writeMultiplier : model.inputPrice,
+    cacheWriteShortTtl: paid ? '5m minimum (implicit)' : 'implicit (no guaranteed minimum)',
+    cacheWritePolicyPhase: mode === 'batch' ? 'batch_implicit_no_surcharge' : paid ? 'paid_implicit_write' : 'implicit_no_surcharge',
+  };
+}
+
 function cacheRateIssue(model, split) {
+  if (model.googleCacheWritePolicy && (split.read || split.shortWrite) &&
+      split.uncached + split.read + split.shortWrite + split.extendedWrite < model.googleCacheWritePolicy.minimumPromptTokens) {
+    return 'Gemini 4 implicit caching requires at least 4,096 input tokens';
+  }
   const unknown = v => typeof v !== 'number' || !Number.isFinite(v) || v < 0;
   if (split.read && unknown(model.cacheReadPrice)) return 'Cached-read rate unavailable';
   if (split.shortWrite && unknown(model.cacheWriteShortPrice)) return model.cacheWriteShortTtl
@@ -704,7 +720,7 @@ function calculateCosts() {
   tokenSplit.textContent = [split.uncached.toLocaleString('en-US') + ' uncached', split.read.toLocaleString('en-US') + ' cached read',
     split.shortWrite.toLocaleString('en-US') + ' short write', split.extendedWrite.toLocaleString('en-US') + ' extended write'].join(' · ');
   const allRows = MODELS.map(model => {
-    const chosen = serviceMode === 'standard' ? model : serviceSnapshotModel(model, serviceMode);
+    const chosen = applyGeminiCacheWritePolicy(serviceMode === 'standard' ? model : serviceSnapshotModel(model, serviceMode), serviceMode);
     return chosen.unavailableReason ? { ...chosen, priceTier: 'unpriced' } : selectRates(chosen, inputTokens, outputTokens);
   }).map(model => {
     if (model.unavailableReason) return model;
@@ -716,7 +732,7 @@ function calculateCosts() {
     const monthlyCost = dailyCost * 30;
     let reference = {};
     if (serviceMode !== 'standard') {
-      const std = serviceSnapshotModel(model, 'standard');
+      const std = applyGeminiCacheWritePolicy(serviceSnapshotModel(model, 'standard'), 'standard');
       const referenceRates = std.unavailableReason ? std : selectRates(std, inputTokens, outputTokens);
       if (!referenceRates.unavailableReason && !cacheRateIssue(referenceRates, split)) {
         const referenceStandardMonthly = costOf(referenceRates, split, outputTokens) * requestsPerDay * 30;
@@ -767,7 +783,7 @@ function calculateCosts() {
     return `
       <tr>
         <td><strong>${escapeHtml(r.name)}</strong>${r.verifiedOn ? '<br><small>' + (serviceMode === 'standard' ? 'Fallback checked ' : 'Mode verified ') + escapeHtml(r.verifiedOn) + '</small>' : ''}${r.rateEffectiveFrom ? '<br><small>Rates effective ' + escapeHtml(r.rateEffectiveFrom) + ' (UTC)</small>' : ''}</td>
-        <td>${r.provider}${serviceMode === 'standard' ? '' : '<br><small>' + SERVICE_MODES[serviceMode] + '</small>'}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates' + (r.shortContextLimit === 100000 ? ' (' + (r.priceTier === 'long' ? '&gt;100k' : '≤100k') + ' input)' : '') + '</small>' : ''}${split.shortWrite || split.extendedWrite ? '<br><small>Write TTL: ' + [split.shortWrite && r.cacheWriteShortTtl, split.extendedWrite && r.cacheWriteExtendedTtl].filter(Boolean).join(' / ') + '</small>' : ''}</td>
+        <td>${r.provider}${serviceMode === 'standard' ? '' : '<br><small>' + SERVICE_MODES[serviceMode] + '</small>'}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates' + (r.shortContextLimit === 100000 ? ' (' + (r.priceTier === 'long' ? '&gt;100k' : '≤100k') + ' input)' : '') + '</small>' : ''}${split.shortWrite || split.extendedWrite ? '<br><small>Write TTL: ' + [split.shortWrite && r.cacheWriteShortTtl, split.extendedWrite && r.cacheWriteExtendedTtl].filter(Boolean).join(' / ') + '</small>' : ''}${split.shortWrite && r.googleCacheWritePolicy ? '<br><small>' + (r.cacheWritePolicyPhase === 'paid_implicit_write' ? '1.25× input (paid implicit write)' : r.cacheWritePolicyPhase === 'batch_implicit_no_surcharge' ? 'Batch: ordinary input, no write surcharge' : 'Ordinary input until Jan 12, 2027') + '</small>' : ''}</td>
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
         <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}${comparison}</td>
