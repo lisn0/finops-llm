@@ -1,11 +1,11 @@
 ---json
 {
   "permalink": "tools/llm-cost-calculator.html",
-  "dateModified": "2026-12-12",
+  "dateModified": "2026-12-31",
   "lang": "en",
   "head": {
     "title": "LLM Cost Calculator · Compare Provider Pricing · FinOps LLM",
-    "description": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate.",
+    "description": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume.",
     "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
     "canonical": "https://finopsllm.com/tools/llm-cost-calculator",
     "openGraph": [
@@ -23,7 +23,7 @@
       },
       {
         "property": "og:description",
-        "content": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate."
+        "content": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume."
       },
       {
         "property": "og:image",
@@ -53,7 +53,7 @@
       },
       {
         "name": "twitter:description",
-        "content": "Estimate daily and monthly LLM API costs across models using your token counts, request volume, and prompt cache hit rate."
+        "content": "Estimate LLM API costs with input/output tokens, cache reads and writes, provider-specific TTL rates, and daily request volume."
       },
       {
         "name": "twitter:image",
@@ -78,7 +78,7 @@
 ---
 {% extends "shell.njk" %}{% block body %}<div class="eye">FREE TOOL</div>
 <h1 class="page-title">LLM Cost <em>Calculator.</em></h1>
-<p class="lede">Compare estimated API costs for models in our pricing feed. Enter your billed tokens per request, daily request volume, and cache hit rate to compare like-for-like workloads.</p>
+<p class="lede">Compare estimated API costs for models in our pricing feed. Enter billed tokens, daily request volume and measured cache reads and writes. Compare the same billed token split using each provider’s published rates.</p>
 
 <div class="tool-container">
   <div class="input-section">
@@ -87,7 +87,7 @@
     <div class="input-group">
       <label for="inputTokens">Input tokens per request</label>
       <input type="number" id="inputTokens" value="4000" min="0" aria-describedby="inputTokens-hint">
-      <span class="hint" id="inputTokens-hint">System prompt + user message</span>
+      <span class="hint" id="inputTokens-hint">Total billed input, including cached reads and writes</span>
     </div>
     
     <div class="input-group">
@@ -103,10 +103,25 @@
     </div>
     
     <div class="input-group">
-      <label for="cacheHitRate">Cache hit rate (%)</label>
-      <input type="number" id="cacheHitRate" value="0" min="0" max="100" aria-describedby="cacheHitRate-hint">
-      <span class="hint" id="cacheHitRate-hint">0 = no caching, 70 = aggressive caching</span>
+      <label for="cacheHitRate">Cached reads (% of input)</label>
+      <input type="number" id="cacheHitRate" value="0" min="0" max="100" step="any" aria-describedby="cacheHitRate-hint">
+      <span class="hint" id="cacheHitRate-hint">Enter your measured cache-read share. Zero if not used.</span>
     </div>
+    <fieldset class="cache-write-settings" aria-describedby="cacheWrite-hint">
+      <legend>Cache creation (optional)</legend>
+      <p class="hint" id="cacheWrite-hint">Set the share of billed input written to cache, not added on top of it. Short and extended TTLs differ by provider; no future hits or storage savings are assumed.</p>
+      <div class="input-group">
+        <label for="cacheWriteShortRate">Short-lived writes (% of input)</label>
+        <input type="number" id="cacheWriteShortRate" value="0" min="0" max="100" step="any" aria-describedby="cacheWriteShort-hint">
+        <span class="hint" id="cacheWriteShort-hint">Anthropic 5 min · OpenAI 30 min</span>
+      </div>
+      <div class="input-group">
+        <label for="cacheWriteExtendedRate">Extended-lived writes (% of input)</label>
+        <input type="number" id="cacheWriteExtendedRate" value="0" min="0" max="100" step="any" aria-describedby="cacheWriteExtended-hint">
+        <span class="hint" id="cacheWriteExtended-hint">Anthropic 1 hour · OpenAI 12 hours</span>
+      </div>
+    </fieldset>
+    <p class="cache-token-split" id="cacheTokenSplit" aria-label="Billed input token split">4,000 uncached · 0 cached read · 0 short write · 0 extended write</p>
   </div>
   
   <div class="results-section">
@@ -137,7 +152,7 @@
     </div>
     <div class="estimate-export">
       <button id="exportEstimate" type="button" disabled aria-describedby="estimateExportHelp">Download estimate CSV</button>
-      <p id="estimateExportHelp">Includes the workload assumptions, model rates, and pricing date. The calculator does not upload the estimate.</p>
+      <p id="estimateExportHelp">Includes token split, provider TTLs, selected rates, price tier, and pricing date. The calculator does not upload the estimate.</p>
     </div>
     <p id="pricingWarning" class="pricing-warning" hidden></p>
     <p id="pricingCoverage">Rates shown from the embedded snapshot until provider data loads.</p>
@@ -146,7 +161,7 @@
 
 <div class="methodology">
 <h2>How to read the comparison</h2>
-<p>The monthly figure this calculator produces is a floor, not a forecast. It assumes every request succeeds on the first attempt, that your input and output lengths hold steady, and that traffic is flat across the month. Real workloads violate all three. Treat the output as a way to compare models against each other under identical assumptions — which is what it is good for — rather than as a number to put in a budget.</p>
+<p>The monthly figure this calculator produces is a scenario estimate, not a forecast. It assumes every request succeeds on the first attempt, that your input and output lengths hold steady, and that traffic is flat across the month. Real workloads violate all three. Treat the output as a way to compare models against each other under identical assumptions — which is what it is good for — rather than as a number to put in a budget.</p>
 <h2>What the estimate leaves out</h2>
 <ul>
 <li><strong>Retries and fallbacks.</strong> Add your measured retry rate on top. A 15% retry rate is a 15% cost increase that no per-token comparison shows.</li>
@@ -155,12 +170,13 @@
 <li><strong>Google rates.</strong> The December 31, 2026 Standard text snapshot includes the documented Gemini 3.8 and 3.6 Flash price change on January 1, 2027, applied using the UTC calendar date (Google does not specify a timezone). Cache storage and audio prices are separate. <a href="https://aistudio.google.com/docs/pricing#gemini-3.8-flash">Check official Google prices</a>.</li>
 <li><strong>Discounts and batch pricing.</strong> Committed-use terms and batch endpoints change the effective rate substantially for eligible work, and neither is reflected in list prices.</li>
 </ul>
-<h2>What cache hit rate should you enter?</h2>
-<p>If you have not enabled prompt caching, enter zero — the default — because that is what you are paying today. If you have, use your measured hit rate rather than an aspiration. Rates depend almost entirely on workload shape: a large fixed system prompt with short variable user input caches well, while retrieval that injects different chunks on every call caches poorly no matter how the request is structured. Entering 70% because a vendor page mentioned it produces a confident number describing a system you do not operate.</p>
+<h2>How to enter cached input</h2>
+<p>Use measured billed input categories, not a guessed cache-hit target. Reads, short-lived writes, extended-lived writes and uncached input are mutually exclusive. Their shares may total up to 100%; the remaining tokens are uncached. Whole-token counts are rounded in read, short-write, extended-write order, capped at the total input. The displayed split is exactly what is billed in this estimate.</p>
+<p>The calculator supports both write TTLs for <a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching">Anthropic</a> (5 minutes and 1 hour) and <a href="https://developers.openai.com/api/docs/guides/prompt-caching">OpenAI</a> (30 minutes and 12 hours). The TTLs are different: the same write share is not a guarantee of the same cache retention. Models without a published rate for a requested billed category are marked unpriced, rather than assigned a zero or guessed rate. The estimate does not infer cache hits from TTLs, simulate cache retention, or include separate cache storage charges.</p>
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6 and OpenAI flagship fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate discounts cache-read tokens. For OpenAI flagship models it uses Short rates through 272,000 total input tokens, including cached input, and Long rates on every input and output token above that threshold. Missing Long rates are not estimated. It excludes cache-write premiums, other providers’ long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
+  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6 and OpenAI flagship fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate applies separate published rates to uncached input, cached reads and each explicitly entered cache-write category. For OpenAI flagship models it uses Short rates through 272,000 total input tokens, including cached input, and Long rates on every input and output token above that threshold. Missing Long rates are not estimated. It excludes separate cache storage charges, unsupported long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -175,18 +191,19 @@
 .back{display:inline-block;margin-top:40px;color:#7AAFFF;text-decoration:none}
 .tool-container {
   display: grid;
-  grid-template-columns: 1fr 2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   gap: 40px;
   margin: 40px 0;
 }
 
 @media (max-width: 900px) {
   .tool-container {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .input-section {
+  min-width: 0;
   background: #161b22;
   border: 1px solid #21262d;
   border-radius: 12px;
@@ -224,6 +241,11 @@
   font-size: 16px;
 }
 
+.cache-write-settings { min-width: 0; margin: 0; padding: 14px; border: 1px solid #30363d; border-radius: 6px; }
+.cache-write-settings legend { color: #e6edf3; font-weight: 600; padding: 0 6px; font-size: 13px; }
+.cache-write-settings .input-group:last-child { margin-bottom: 0; }
+.cache-token-split { margin: 16px 0 0; padding: 10px 12px; background: #0d1117; border-radius: 6px; color: #e6edf3; font-size: 13px; overflow-wrap: anywhere; }
+.input-group input { box-sizing: border-box; }
 .input-group input:focus {
   outline: none;
   border-color: #5eead4;
@@ -236,6 +258,7 @@
   margin-top: 4px;
 }
 
+.results-section { min-width: 0; }
 .results-section h2 {
   font-size: 18px;
   margin-bottom: 20px;
@@ -359,14 +382,22 @@ function estimateCsv(snapshot) {
     'model', 'provider', 'pricing_snapshot_date', 'pricing_source', 'pricing_age_status',
     'input_tokens_per_request', 'output_tokens_per_request', 'requests_per_day', 'cache_read_pct',
     'input_usd_per_million', 'output_usd_per_million', 'cache_read_usd_per_million',
-    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source', 'row_verified_on', 'pricing_tier', 'short_context_input_limit', 'estimate_status'
+    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source', 'row_verified_on', 'pricing_tier', 'short_context_input_limit', 'estimate_status',
+    'cache_write_short_pct', 'cache_write_extended_pct', 'uncached_input_tokens_per_request',
+    'cache_read_tokens_per_request', 'cache_write_short_tokens_per_request', 'cache_write_extended_tokens_per_request',
+    'cache_write_short_ttl', 'cache_write_extended_ttl', 'cache_write_short_usd_per_million', 'cache_write_extended_usd_per_million'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
     snapshot.inputTokens, snapshot.outputTokens, snapshot.requestsPerDay, snapshot.cacheHitRate,
-    r.unavailableReason ? '' : r.inputPrice, r.unavailableReason ? '' : r.outputPrice, r.unavailableReason ? '' : r.cacheReadPrice,
+    r.unavailableReason ? '' : r.inputPrice, r.unavailableReason ? '' : r.outputPrice, r.unavailableReason || r.cacheReadPrice === null ? '' : r.cacheReadPrice,
     r.unavailableReason ? '' : r.costPer1K, r.unavailableReason ? '' : r.dailyCost, r.unavailableReason ? '' : r.monthlyCost, 30,
-    'USD list-price estimate; excludes cache-write premiums, non-OpenAI long-context rates, retries, volume discounts and batch pricing. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown', r.priceTier, r.shortContextLimit || '', r.unavailableReason || 'estimated'
+    'USD list-price estimate; excludes separate cache storage charges, unsupported long-context rates, retries, volume discounts and batch pricing; provider write TTLs differ. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown', r.priceTier, r.shortContextLimit || '', r.unavailableReason || 'estimated',
+    snapshot.cacheWriteShortRate, snapshot.cacheWriteExtendedRate, snapshot.split.uncached,
+    snapshot.split.read, snapshot.split.shortWrite, snapshot.split.extendedWrite,
+    r.cacheWriteShortTtl || '', r.cacheWriteExtendedTtl || '',
+    r.unavailableReason || r.cacheWriteShortPrice === null ? '' : r.cacheWriteShortPrice,
+    r.unavailableReason || r.cacheWriteExtendedPrice === null ? '' : r.cacheWriteExtendedPrice
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -430,14 +461,22 @@ function loadPricing(data, source = 'embedded') {
         verifiedOn: (rateSource === 'embedded snapshot' || rateSource === 'baseline fallback') ? validDate(m.verifiedOn) : '',
         inputPrice: m.input,
         outputPrice: m.output,
-        cacheReadPrice: ok(m.cacheRead) ? m.cacheRead : m.input,
+        cacheReadPrice: ok(m.cacheRead) ? m.cacheRead : null,
+        cacheWriteShortPrice: key === 'anthropic' && ok(m.cacheWrite5m) ? m.cacheWrite5m
+          : key === 'openai' && ok(m.cacheWrite30m) ? m.cacheWrite30m : null,
+        cacheWriteExtendedPrice: key === 'anthropic' && ok(m.cacheWrite1h) ? m.cacheWrite1h
+          : key === 'openai' && ok(m.cacheWrite12h) ? m.cacheWrite12h : null,
+        cacheWriteShortTtl: key === 'anthropic' ? '5m' : key === 'openai' ? '30m' : '',
+        cacheWriteExtendedTtl: key === 'anthropic' ? '1h' : key === 'openai' ? '12h' : '',
         shortContextLimit: key === 'openai' ? 272000 : null,
         longContext: key === 'openai' && m.shortContextLimit === 272000 && m.longContext &&
           ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
           m.longContext.cacheRead <= m.longContext.input && m.longContext.input <= m.longContext.output &&
           m.longContext.input >= m.input && m.longContext.output >= m.output &&
           m.longContext.cacheRead >= (ok(m.cacheRead) ? m.cacheRead : 0)
-          ? { inputPrice: m.longContext.input, outputPrice: m.longContext.output, cacheReadPrice: m.longContext.cacheRead } : null,
+          ? { inputPrice: m.longContext.input, outputPrice: m.longContext.output, cacheReadPrice: m.longContext.cacheRead,
+              cacheWriteShortPrice: ok(m.longContext.cacheWrite30m) ? m.longContext.cacheWrite30m : null,
+              cacheWriteExtendedPrice: ok(m.longContext.cacheWrite12h) ? m.longContext.cacheWrite12h : null } : null,
         context: key === 'openai' && ok(m.context) ? m.context : null,
         maxInputTokens: key === 'openai' && ok(m.maxInputTokens) ? m.maxInputTokens : null,
         maxOutputTokens: key === 'openai' && ok(m.maxOutputTokens) ? m.maxOutputTokens : null,
@@ -467,9 +506,39 @@ function loadPricing(data, source = 'embedded') {
   return true;
 }
 
-function costOf(model, inputTokens, outputTokens, cacheHitRate) {
-  const cacheHitTokens = Math.round(inputTokens * (cacheHitRate / 100));
-  return ((inputTokens - cacheHitTokens) * model.inputPrice + cacheHitTokens * model.cacheReadPrice + outputTokens * model.outputPrice) / 1000000;
+function splitCacheTokens(inputTokens, readRate, shortRate, extendedRate) {
+  // Round each explicit share to whole tokens, capping at remaining input.
+  // Read-only mode preserves the original read-share rounding behavior.
+  let remaining = inputTokens;
+  const allocate = rate => {
+    const tokens = Math.min(remaining, Math.round(inputTokens * (rate / 100)));
+    remaining -= tokens;
+    return tokens;
+  };
+  const read = allocate(readRate);
+  const shortWrite = allocate(shortRate);
+  const extendedWrite = allocate(extendedRate);
+  return { uncached: remaining, read, shortWrite, extendedWrite };
+}
+
+function cacheRateIssue(model, split) {
+  const unknown = v => typeof v !== 'number' || !Number.isFinite(v) || v < 0;
+  if (split.read && unknown(model.cacheReadPrice)) return 'Cached-read rate unavailable';
+  if (split.shortWrite && unknown(model.cacheWriteShortPrice)) return model.cacheWriteShortTtl
+    ? 'Cache-write rate unavailable (' + model.cacheWriteShortTtl + ')' : 'Short-lived cache writes not priced for this provider';
+  if (split.extendedWrite && unknown(model.cacheWriteExtendedPrice)) return model.cacheWriteExtendedTtl
+    ? 'Cache-write rate unavailable (' + model.cacheWriteExtendedTtl + ')' : 'Extended-lived cache writes not priced for this provider';
+  return '';
+}
+
+function costOf(model, split, outputTokens) {
+  // Cache writes replace uncached charges for those tokens; they are not an
+  // additive premium on the same tokens. Select the whole-request tier first.
+  return (split.uncached * model.inputPrice +
+    (split.read ? split.read * model.cacheReadPrice : 0) +
+    (split.shortWrite ? split.shortWrite * model.cacheWriteShortPrice : 0) +
+    (split.extendedWrite ? split.extendedWrite * model.cacheWriteExtendedPrice : 0) +
+    outputTokens * model.outputPrice) / 1000000;
 }
 
 function selectRates(model, inputTokens, outputTokens) {
@@ -496,33 +565,52 @@ function readWholeNumber(id, min, max = Number.MAX_SAFE_INTEGER) {
     : null;
 }
 
+function readPercent(id) {
+  const raw = document.getElementById(id).value;
+  const value = Number(raw);
+  return raw.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
 function calculateCosts() {
   const inputTokens = readWholeNumber('inputTokens', 0);
   const outputTokens = readWholeNumber('outputTokens', 0);
   const requestsPerDay = readWholeNumber('requestsPerDay', 1);
-  const cacheHitRate = readWholeNumber('cacheHitRate', 0, 100);
+  const cacheHitRate = readPercent('cacheHitRate');
+  const cacheWriteShortRate = readPercent('cacheWriteShortRate');
+  const cacheWriteExtendedRate = readPercent('cacheWriteExtendedRate');
+  const tokenSplit = document.getElementById('cacheTokenSplit');
+  const badCacheShares = [cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate].some(v => v === null) ||
+    cacheHitRate + cacheWriteShortRate + cacheWriteExtendedRate > 100 + 1e-10;
   const tbody = document.getElementById('resultsBody');
   const summary = document.getElementById('summary');
   clearTimeout(summary._renderTimer);
   estimate = null;
   exportButton.disabled = true;
 
-  const error = inputTokens === null || outputTokens === null || requestsPerDay === null || cacheHitRate === null
-    ? 'Enter whole numbers: non-negative token counts, at least one request per day, and a cache hit rate from 0 to 100%.'
+  const error = inputTokens === null || outputTokens === null || requestsPerDay === null
+    ? 'Enter whole numbers: non-negative token counts and at least one request per day.'
+    : badCacheShares
+      ? 'Enter cache percentages from 0 to 100%; reads and both write shares together must not exceed 100%.'
     : inputTokens === 0 && outputTokens === 0
       ? 'Enter at least one input or output token per request to compare costs.'
       : !MODELS.length
         ? 'Model prices are unavailable, so costs cannot be compared right now.'
         : null;
   if (error) {
+    tokenSplit.textContent = 'Input split unavailable until the workload is valid.';
     tbody.innerHTML = '';
     summary._renderTimer = setTimeout(() => { summary.textContent = error; }, 500);
     return;
   }
   
+  const split = splitCacheTokens(inputTokens, cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate);
+  tokenSplit.textContent = [split.uncached.toLocaleString('en-US') + ' uncached', split.read.toLocaleString('en-US') + ' cached read',
+    split.shortWrite.toLocaleString('en-US') + ' short write', split.extendedWrite.toLocaleString('en-US') + ' extended write'].join(' · ');
   const allRows = MODELS.map(model => selectRates(model, inputTokens, outputTokens)).map(model => {
     if (model.unavailableReason) return model;
-    const costPerRequest = costOf(model, inputTokens, outputTokens, cacheHitRate);
+    const unavailableReason = cacheRateIssue(model, split);
+    if (unavailableReason) return { ...model, unavailableReason };
+    const costPerRequest = costOf(model, split, outputTokens);
     const costPer1K = costPerRequest * 1000;
     const dailyCost = costPerRequest * requestsPerDay;
     const monthlyCost = dailyCost * 30;
@@ -552,7 +640,7 @@ function calculateCosts() {
     summary._renderTimer = setTimeout(() => { summary.textContent = 'No model can be priced for this workload with the available rates.'; }, 500);
     return;
   }
-  estimate = { results: [...results, ...unavailable], inputTokens, outputTokens, requestsPerDay, cacheHitRate, pricingDate, pricingSource,
+  estimate = { results: [...results, ...unavailable], inputTokens, outputTokens, requestsPerDay, cacheHitRate, cacheWriteShortRate, cacheWriteExtendedRate, split, pricingDate, pricingSource,
     pricingAgeStatus: pricingNeedsReview() ? (pricingDate ? 'over 30 days old' : 'undated') : 'within 30 days' };
   exportButton.disabled = false;
   
@@ -566,7 +654,7 @@ function calculateCosts() {
     return `
       <tr>
         <td><strong>${escapeHtml(r.name)}</strong>${r.verifiedOn ? '<br><small>Fallback checked ' + escapeHtml(r.verifiedOn) + '</small>' : ''}</td>
-        <td>${r.provider}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates</small>' : ''}</td>
+        <td>${r.provider}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates</small>' : ''}${split.shortWrite || split.extendedWrite ? '<br><small>Write TTL: ' + [split.shortWrite && r.cacheWriteShortTtl, split.extendedWrite && r.cacheWriteExtendedTtl].filter(Boolean).join(' / ') + '</small>' : ''}</td>
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
         <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}</td>
@@ -579,7 +667,11 @@ function calculateCosts() {
   const best = results[0];
   const worst = results[results.length - 1];
   const savings = worst.monthlyCost - best.monthlyCost;
-  const cacheSaving = costOf(best, inputTokens, outputTokens, 0) * requestsPerDay * 30 - best.monthlyCost;
+  const noCacheMonthly = costOf(best, { uncached: inputTokens, read: 0, shortWrite: 0, extendedWrite: 0 }, outputTokens) * requestsPerDay * 30;
+  const cacheSaving = noCacheMonthly - best.monthlyCost;
+  const cacheComparison = !Number.isFinite(cacheSaving) ? 'No-cache comparison unavailable' : Math.abs(cacheSaving) < 0.005 ? 'No net cache-cost difference'
+    : cacheSaving > 0 ? 'Net savings: $' + cacheSaving.toFixed(2) + '/month'
+      : 'Net additional cost: $' + (-cacheSaving).toFixed(2) + '/month';
 
   // Summary is rewritten on every keystroke; debounce the write so the live region is not spammed.
   const relativeSpread = cheapest > 0 ? ` (${((worst.monthlyCost / cheapest - 1) * 100).toFixed(0)}% more expensive)` : '';
@@ -589,7 +681,7 @@ function calculateCosts() {
     <strong>Lowest estimated cost:</strong> ${escapeHtml(best.name)} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
     <strong>Highest estimated cost:</strong> ${escapeHtml(worst.name)} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
     <strong>Spread:</strong> $${savings.toFixed(0)}/month${relativeSpread}.<br><br>
-    <strong>With ${cacheHitRate}% caching:</strong> You save $${cacheSaving.toFixed(0)}/month vs no caching on the lowest-cost model.
+    <strong>Cache scenario:</strong> ${cacheComparison} vs all-uncached input on the lowest-cost model. No future cache hits are assumed.
   `;
   }, 500);
 }
