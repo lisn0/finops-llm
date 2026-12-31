@@ -117,7 +117,7 @@ test('both dated embedded tracker and calculator use the scheduled prices during
   const tracker = scriptFrom('tools/llm-api-pricing-tracker.njk', /<script>([\s\S]*?)<\/script>/);
   for (const stamp of [before, after]) {
     const date = fakeDate(stamp);
-    const elements = Object.fromEntries(Object.entries({ inputTokens:'100000', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'' }).map(([id,value]) => [id, {value, innerHTML:'',textContent:'',addEventListener(){}}]));
+    const elements = Object.fromEntries(Object.entries({ inputTokens:'100000', outputTokens:'10000', requestsPerDay:'1000', cacheHitRate:'50', cacheWriteShortRate:'0', cacheWriteExtendedRate:'0', cacheTokenSplit:'', resultsBody:'', summary:'', pricingCoverage:'', pricingWarning:'', exportEstimate:'' }).map(([id,value]) => [id, {value, innerHTML:'',textContent:'',addEventListener(){}}]));
     const ctx = { document:{getElementById:id=>elements[id], querySelectorAll:()=>[]}, Date:date, fetch:async()=>({ok:false}), setTimeout() {}, clearTimeout(){} };
     runInNewContext(calculator.replace('{{ pricing | dump | safe }}', JSON.stringify({updated:baseline.updated,google})),ctx);
     const result = runInNewContext('MODELS.find(m=>m.name === "Gemini 3.8 Flash")',ctx);

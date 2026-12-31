@@ -14,7 +14,7 @@ const prices = {
 
 function mount(pricing = prices) {
   const elements = Object.fromEntries(Object.entries({
-    inputTokens: '100000', outputTokens: '0', requestsPerDay: '1', cacheHitRate: '0',
+    inputTokens: '100000', outputTokens: '0', requestsPerDay: '1', cacheHitRate: '0', cacheWriteShortRate: '0', cacheWriteExtendedRate: '0', cacheTokenSplit: '',
     resultsBody: '', summary: '', exportEstimate: '', pricingWarning: '', pricingCoverage: '',
   }).map(([id, value]) => [id, { value, innerHTML: '', textContent: '' }]));
   const downloads = [], revoked = [];
@@ -30,7 +30,7 @@ function mount(pricing = prices) {
         return { click() { downloads.push({ filename: this.download, blob }); } };
       },
       querySelectorAll: selector => selector === 'input'
-        ? ['inputTokens', 'outputTokens', 'requestsPerDay', 'cacheHitRate'].map(id => ({
+        ? ['inputTokens', 'outputTokens', 'requestsPerDay', 'cacheHitRate', 'cacheWriteShortRate', 'cacheWriteExtendedRate'].map(id => ({
           addEventListener: (event, fn) => { elements[id][event] = fn; },
         })) : [],
     },
@@ -70,7 +70,7 @@ test('invalid inputs never show a negative or stale cost comparison', () => {
     calculator.input(values);
     calculator.flush();
     assert.equal(calculator.elements.resultsBody.innerHTML, '');
-    assert.match(calculator.elements.summary.textContent, /whole numbers/);
+    assert.match(calculator.elements.summary.textContent, /whole numbers|cache percentages/);
     assert.equal(calculator.elements.summary.innerHTML, '');
   }
 });
@@ -179,11 +179,22 @@ test('Claude 5.6 estimates use exact rates and label verified fallback date only
   const csv = await c.downloads[0].blob.text();
   assert.match(csv, /row_verified_on/);
   assert.match(csv, /"Claude Opus 5\.6"[^\n]*"embedded snapshot","2026-12-31","standard"/);
-  assert.match(csv, /excludes cache-write premiums, non-OpenAI long-context rates/);
+  assert.match(csv, /excludes separate cache storage charges, unsupported long-context rates/);
 });
 
 const officialRates = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', import.meta.url), 'utf8'));
 const luna = officialRates.openai.find(m => m.id === 'gpt-6-luna');
+function csvFields(line) {
+  return [...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/g)].map(m => m[1].replace(/""/g, '"'));
+}
+async function records(c) {
+  c.flush();
+  c.elements.exportEstimate.click();
+  const csv = await c.downloads[0].blob.text();
+  const [header, ...lines] = csv.trim().split('\r\n');
+  const keys = csvFields(header);
+  return lines.map(line => Object.fromEntries(csvFields(line).map((v,i) => [keys[i],v])));
+}
 async function lunaRow(values, model = luna) {
   const c = mount({ ...prices, openai: [model] });
   c.input(values);
@@ -191,11 +202,9 @@ async function lunaRow(values, model = luna) {
   c.elements.exportEstimate.click();
   const csv = await c.downloads[0].blob.text();
   const [header, ...lines] = csv.trim().split('\r\n');
-  const keys = header.split(',').map(s => s.slice(1, -1));
+  const keys = csvFields(header);
   const line = lines.find(s => s.startsWith('"GPT-6 Luna"'));
-  const record = Object.fromEntries(line.split(',').map(s => s.slice(1, -1)).map((v,i) => [keys[i],v]));
-  // The estimate_limits field has commas; only read rates and results
-  // before that field and check the trailing selected tier separately.
+  const record = Object.fromEntries(csvFields(line).map((v,i) => [keys[i],v]));
   return { c, csv, line, record };
 }
 
@@ -206,7 +215,9 @@ test('OpenAI Short/Long boundary uses all input tokens but not output to select 
     assert.ok(Math.abs(Number(record.monthly_usd) - expected) < 1e-8, line);
     assert.equal(record.input_usd_per_million, tier === 'short' ? '0.1' : '0.2');
     assert.equal(record.output_usd_per_million, tier === 'short' ? '0.5' : '0.75');
-    assert.match(line, new RegExp('"' + tier + '","272000","estimated"$'));
+    assert.equal(record.pricing_tier, tier);
+    assert.equal(record.short_context_input_limit, '272000');
+    assert.equal(record.estimate_status, 'estimated');
   }
 });
 
@@ -226,7 +237,7 @@ test('unknown Long and documented model-limit violations appear unpriced, never 
   assert.match(c.elements.summary.innerHTML, /1 model\(s\) not priced/);
   assert.doesNotMatch(c.elements.summary.innerHTML, /GPT-6 Luna/);
   assert.equal(record.monthly_usd, '');
-  assert.match(line, /"long","272000","Long rate unavailable"$/);
+  assert.equal(record.estimate_status, 'Long rate unavailable');
   for (const values of [{ inputTokens: 923000, outputTokens: 0 }, { inputTokens: 10000, outputTokens: 128001 }]) {
     const over = await lunaRow(values);
     assert.match(over.c.elements.resultsBody.innerHTML, /Workload exceeds documented model limits/);
@@ -247,4 +258,103 @@ test('a same-date legacy API response cannot erase verified Long fallback pricin
   assert.match(c.elements.resultsBody.innerHTML, /GPT-6 Luna[\s\S]*?Long context rates[\s\S]*?\$2025/);
   c.elements.exportEstimate.click();
   assert.match(await c.downloads[0].blob.text(), /"GPT-6 Luna"[^\r\n]*"embedded snapshot","2026-12-31","long"/);
+});
+
+const opus = officialRates.anthropic.find(m => m.id === 'opus-5-6');
+const sonnet = officialRates.anthropic.find(m => m.id === 'sonnet-5-6');
+
+test('Claude 5.6 write tokens use 5m or 1h rates in place of uncached input, including mixed TTLs', async () => {
+  for (const [shortWrite, extendedWrite, expected] of [[10, 0, 2040], [0, 10, 2940], [5, 5, 2490]]) {
+    const c = mount({updated: prices.updated, anthropic: [opus]});
+    c.input({inputTokens:100000, outputTokens:0, requestsPerDay:1000, cacheHitRate:90, cacheWriteShortRate:shortWrite, cacheWriteExtendedRate:extendedWrite});
+    const [r] = await records(c);
+    assert.ok(Math.abs(Number(r.monthly_usd) - expected) < 1e-8);
+    assert.equal(r.cache_write_short_ttl, '5m');
+    assert.equal(r.cache_write_extended_ttl, '1h');
+    assert.equal(r.cache_write_short_usd_per_million, '5');
+    assert.equal(r.cache_write_extended_usd_per_million, '8');
+    assert.equal(r.uncached_input_tokens_per_request, '0');
+    assert.equal(r.cache_read_tokens_per_request, '90000');
+    assert.equal(r.cache_write_short_tokens_per_request, String(shortWrite*1000));
+    assert.equal(r.cache_write_extended_tokens_per_request, String(extendedWrite*1000));
+    assert.match(c.elements.cacheTokenSplit.textContent,/90,000 cached read/);
+  }
+  const both = mount({updated: prices.updated, anthropic:[opus,sonnet]});
+  both.input({inputTokens:100000, outputTokens:4000, requestsPerDay:1000, cacheHitRate:50, cacheWriteShortRate:20, cacheWriteExtendedRate:30});
+  const rows = await records(both);
+  assert.ok(Math.abs(Number(rows.find(r=>r.model===opus.model).monthly_usd)-12900)<1e-8);
+  assert.ok(Math.abs(Number(rows.find(r=>r.model===sonnet.model).monthly_usd)-6450)<1e-8);
+});
+
+test('OpenAI mixed TTL writes and reads select Long using all 300k input, not uncached tokens', async () => {
+  const values = {inputTokens:300000, outputTokens:10000, requestsPerDay:1000, cacheHitRate:30, cacheWriteShortRate:20, cacheWriteExtendedRate:10};
+  const {record} = await lunaRow(values);
+  assert.ok(Math.abs(Number(record.monthly_usd)-1899)<1e-8,JSON.stringify(record));
+  assert.equal(record.pricing_tier,'long');
+  assert.equal(record.cache_write_short_ttl,'30m');
+  assert.equal(record.cache_write_extended_ttl,'12h');
+  assert.equal(record.cache_write_short_usd_per_million,'0.25');
+  assert.equal(record.cache_write_extended_usd_per_million,'0.5');
+  for(const [input,tier,total] of [[272000,'short',1170],[272001,'long',2265.0075]]) {
+    const {record:r}=await lunaRow({inputTokens:input, outputTokens:10000, requestsPerDay:1000, cacheWriteShortRate:100});
+    assert.equal(r.pricing_tier,tier);
+    assert.ok(Math.abs(Number(r.monthly_usd)-total)<1e-8,JSON.stringify(r));
+  }
+});
+
+test('fractional shares reproduce OpenAI official 12k-input example and rounding partitions every input token', async () => {
+  const model = {id:'sample',model:'Pricing example',input:1,output:1,cacheRead:.1,cacheWrite30m:1.25,cacheWrite12h:2.5};
+  const c=mount({updated:prices.updated,openai:[model]});
+  c.input({inputTokens:12000,outputTokens:0,requestsPerDay:1,cacheHitRate:100/3,cacheWriteShortRate:25,cacheWriteExtendedRate:100/3});
+  const [r]=await records(c);
+  assert.equal(r.uncached_input_tokens_per_request,'1000');
+  assert.equal(r.cache_read_tokens_per_request,'4000');
+  assert.equal(r.cache_write_short_tokens_per_request,'3000');
+  assert.equal(r.cache_write_extended_tokens_per_request,'4000');
+  assert.ok(Math.abs(Number(r.daily_usd)-.01515)<1e-12);
+  for (const input of [1,2,7,103,100001]) {
+    const ctl=mount({updated:prices.updated,openai:[model]});
+    ctl.input({inputTokens:input,cacheHitRate:33.3,cacheWriteShortRate:33.3,cacheWriteExtendedRate:33.4});
+    const [row]=await records(ctl);
+    const total=['uncached_input_tokens_per_request','cache_read_tokens_per_request','cache_write_short_tokens_per_request','cache_write_extended_tokens_per_request'].map(f=>Number(row[f])).reduce((a,b)=>a+b,0);
+    assert.equal(total,input);
+  }
+});
+
+test('unsupported writes, missing explicit reads and missing Long write fields stay unpriced, never free', async () => {
+  const google=officialRates.google[0];
+  const badLong={...luna,longContext:{...luna.longContext,cacheWrite30m:undefined}};
+  const legacy={model:'Legacy OpenAI cache',input:.1,output:.5,cacheRead:.01,cacheWrite5m:.125};
+  const c=mount({updated:prices.updated,anthropic:[opus],openai:[badLong,legacy],google:[google],deepseek:[{model:'Unknown reads',input:1,output:2}]});
+  c.input({inputTokens:300000,outputTokens:1000,cacheHitRate:10,cacheWriteShortRate:10});
+  const rows=await records(c);
+  assert.equal(rows.find(r=>r.model==='GPT-6 Luna').estimate_status,'Cache-write rate unavailable (30m)');
+  assert.equal(rows.find(r=>r.model===google.model).estimate_status,'Short-lived cache writes not priced for this provider');
+  assert.equal(rows.find(r=>r.model==='Unknown reads').estimate_status,'Cached-read rate unavailable');
+  assert.equal(rows.find(r=>r.model==='GPT-6 Luna').cache_write_short_usd_per_million,'');
+  assert.equal(rows.find(r=>r.model==='GPT-6 Luna').monthly_usd,'');
+  assert.match(c.elements.summary.innerHTML,/4 model\(s\) not priced/);
+  const old=mount({updated:prices.updated,anthropic:[opus],openai:[legacy]});
+  old.input({inputTokens:100000,cacheWriteShortRate:20});
+  const legacyRow=(await records(old)).find(r=>r.model===legacy.model);
+  assert.equal(legacyRow.estimate_status,'Cache-write rate unavailable (30m)');
+  assert.equal(legacyRow.monthly_usd,'');
+});
+
+test('over-allocated or invalid shares clear prices and invalidate download; write-only premium is not savings', async () => {
+  const c=mount({updated:prices.updated,anthropic:[opus]});
+  c.input({inputTokens:100000,outputTokens:0,requestsPerDay:1000,cacheWriteShortRate:100});
+  let [r]=await records(c);
+  assert.ok(Math.abs(Number(r.monthly_usd)-15000)<1e-8);
+  assert.match(c.elements.summary.innerHTML,/Net additional cost: \$3000.00/);
+  for (const values of [{cacheHitRate:1},{cacheWriteShortRate:-1},{cacheWriteShortRate:101},{cacheWriteShortRate:''}]) {
+    c.input(values);c.flush();
+    assert.equal(c.elements.resultsBody.innerHTML,'');
+    assert.equal(c.elements.exportEstimate.disabled,true);
+    assert.match(c.elements.cacheTokenSplit.textContent,/unavailable/);
+  }
+  c.input({cacheHitRate:0,cacheWriteShortRate:0,cacheWriteExtendedRate:0});
+  c.flush();
+  assert.equal(c.elements.exportEstimate.disabled,false);
+  assert.match(c.elements.summary.innerHTML,/No net cache-cost difference/);
 });
