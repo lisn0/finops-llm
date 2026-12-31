@@ -24,6 +24,19 @@
   }
   function row(id) { return document.querySelector('tr[data-model="' + id + '"]'); }
 
+  // Update the two published Google promo rows even if the API is offline.
+  var utcDate = new Date(Date.now()).toISOString().slice(0, 10);
+  Array.prototype.forEach.call(rows, function (tr) {
+    var date = tr.getAttribute('data-next-effective');
+    if (!date || utcDate < date) return;
+    Array.prototype.forEach.call(tr.querySelectorAll('[data-next-val]'), function (cell) {
+      var field = cell.getAttribute('data-f'), value = Number(cell.getAttribute('data-next-val'));
+      if (!ok(value) || value <= 0) return;
+      cell.setAttribute('data-val', value);
+      cell.textContent = fmt(field, value);
+    });
+  });
+
   fetch('/api/pricing')
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (data) {

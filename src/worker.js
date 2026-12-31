@@ -447,19 +447,19 @@ const PRICING_BASELINE = {
 		{id: "gpt-5-6-terra", model: "gpt-5.6-terra", input: 2.0, output: 12.0, cacheRead: 0.2, cacheWrite30m: 2.5, cacheWrite12h: 5.0, shortContextLimit: 272000, longContext: {input: 4.0, output: 18.0, cacheRead: 0.4, cacheWrite30m: 5.0, cacheWrite12h: 10.0}, verifiedOn: "2026-12-31"},
 		{id: "gpt-5-6-luna", model: "gpt-5.6-luna", input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite30m: 0.25, cacheWrite12h: 0.5, shortContextLimit: 272000, longContext: {input: 0.4, output: 1.8, cacheRead: 0.04, cacheWrite30m: 0.5, cacheWrite12h: 1.0}, verifiedOn: "2026-12-31"},
 	],
-	// Standard tier; Flash prices are Google's promo rates through 2026-12-31.
+	// Standard text prices checked 2026-12-31. The provider publishes date-level
+	// promo transitions (no timezone); the feed uses the UTC calendar date.
 	google: [
-		{ id: 'gemini-3-8-flash', model: 'Gemini 3.8 Flash', input: 0.75, output: 3.75, cacheRead: 0.075 },
-		{ id: 'gemini-3-7-flash', model: 'Gemini 3.7 Flash', input: 0.75, output: 3.75, cacheRead: 0.075 },
-		{ id: 'gemini-3-6-flash', model: 'Gemini 3.6 Flash', input: 0.75, output: 3.75, cacheRead: 0.075 },
-		{ id: 'gemini-3-5-flash', model: 'Gemini 3.5 Flash', input: 1.5, output: 9, cacheRead: 0.15 },
-		{ id: 'gemini-3-5-flash-lite', model: 'Gemini 3.5 Flash-Lite', input: 0.3, output: 2.5, cacheRead: 0.03 },
-		{ id: 'gemini-3-1-flash-lite', model: 'Gemini 3.1 Flash-Lite', input: 0.25, output: 1.5, cacheRead: 0.025 },
-		{ id: 'gemini-3-1-pro-preview', model: 'Gemini 3.1 Pro Preview', input: 2, output: 12, cacheRead: 0.2 },
-		{ id: 'gemini-3-flash-preview', model: 'Gemini 3 Flash Preview', input: 0.5, output: 3, cacheRead: 0.05 },
-		{ id: 'gemini-2-5-pro', model: 'Gemini 2.5 Pro', input: 1.25, output: 10, cacheRead: 0.125 },
-		{ id: 'gemini-2-5-flash', model: 'Gemini 2.5 Flash', input: 0.3, output: 2.5, cacheRead: 0.03 },
-		{ id: 'gemini-2-5-flash-lite', model: 'Gemini 2.5 Flash-Lite', input: 0.1, output: 0.4, cacheRead: 0.01 },
+		{ id: 'gemini-4-carbon', model: 'Gemini Carbon', input: 4, output: 20, cacheRead: 0.2, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-4-neon', model: 'Gemini Neon', input: 3, output: 15, cacheRead: 0.15, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-helium', model: 'Gemini Helium', input: 1.5, output: 7.5, cacheRead: 0.075, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-4-hydrogen', model: 'Gemini Hydrogen', input: 1.5, output: 7.5, cacheRead: 0.075, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-3-8-flash', model: 'Gemini 3.8 Flash', input: 0.75, output: 3.75, cacheRead: 0.075, verifiedOn: '2026-12-31', nextRates: { effectiveFrom: '2027-01-01', input: 1.5, output: 7.5, cacheRead: 0.15 } },
+		{ id: 'gemini-3-6-flash', model: 'Gemini 3.6 Flash', input: 0.75, output: 3.75, cacheRead: 0.075, verifiedOn: '2026-12-31', nextRates: { effectiveFrom: '2027-01-01', input: 1.5, output: 7.5, cacheRead: 0.15 } },
+		{ id: 'gemini-3-5-flash-lite', model: 'Gemini 3.5 Flash-Lite', input: 0.3, output: 2.5, cacheRead: 0.03, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-3-1-flash-lite', model: 'Gemini 3.1 Flash-Lite', input: 0.25, output: 1.5, cacheRead: 0.025, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-3-flash-preview', model: 'Gemini 3 Flash Preview', input: 0.5, output: 3, cacheRead: 0.05, verifiedOn: '2026-12-31' },
+		{ id: 'gemini-2-5-flash-lite', model: 'Gemini 2.5 Flash-Lite', input: 0.1, output: 0.4, cacheRead: 0.01, verifiedOn: '2026-12-31' },
 	],
 	xai: [
 		{ id: 'grok-4-7', model: 'grok-4.7', input: 2, output: 6, cacheRead: 0.5, context: 500000 },
@@ -502,26 +502,9 @@ const PRICING_SOURCES = [
 	// just the fields every model must carry to pass validation.
 	{
 		key: 'google',
-		url: 'https://ai.google.dev/gemini-api/docs/pricing',
+		url: 'https://aistudio.google.com/docs/pricing.md',
 		order: ['input', 'cacheRead', 'output'],
-		// One card per model: "Gemini 3.8 Flash", "gemini-3.8-flash", then the
-		// Standard tier ("Input price", "Free of charge", "$0.75 through …") up to
-		// the "Batch" heading. Live/TTS/Image/Embedding cards don't match the name.
-		parse(cells) {
-			const out = [];
-			cells.forEach((c, i) => {
-				if (!/^Gemini [0-9.]+ (Pro|Flash|Flash-Lite)( Preview)?$/.test(c) || !/^gemini-[0-9a-z.-]+$/.test(cells[i + 1])) return;
-				const end = cells.indexOf('Batch', i);
-				const card = cells.slice(i, end < 0 ? i + 60 : end);
-				// First dollar figure right after the label: a promo's current price, or Pro's <=200k price.
-				const price = (label) => {
-					const j = card.findIndex((x) => x.startsWith(label));
-					return j < 0 ? NaN : dollars(card.slice(j + 1, j + 5).find((x) => x.startsWith('$')));
-				};
-				out.push({ id: cells[i + 1].replace(/\./g, '-'), model: c, input: price('Input price'), output: price('Output price'), cacheRead: price('Context caching price') });
-			});
-			return out;
-		},
+		parseHtml: parseGooglePricing,
 	},
 	{
 		key: 'xai',
@@ -590,7 +573,7 @@ async function servePricing() {
 		sourceUrl: src.url,
 		reason: 'upstream_unreachable',
 	}]));
-	const payload = { ...PRICING_BASELINE, providerStatus };
+	const payload = { ...PRICING_BASELINE, google: googleFallback(utcPricingDate()), providerStatus };
 	await Promise.all(
 		PRICING_SOURCES.map(async (src) => {
 			const status = providerStatus[src.key];
@@ -620,7 +603,8 @@ async function servePricing() {
 	return new Response(JSON.stringify(payload), {
 		headers: {
 			'Content-Type': 'application/json; charset=utf-8',
-			'Cache-Control': 'public, max-age=3600',
+			// A cached response must not cross a published day-level rate change.
+			'Cache-Control': 'public, max-age=' + Math.min(3600, Math.max(0, Math.floor((Date.parse(utcPricingDate()) + 86400000 - Date.now()) / 1000))),
 			'Access-Control-Allow-Origin': '*',
 		},
 	});
@@ -653,6 +637,9 @@ function validateProvider(models, src) {
 		});
 	}
 
+	// The verified Google snapshot deliberately excludes unsupported/retired
+	// cards. Require its known flat-rate models, not a half-parsed replacement.
+	if (src.key === 'google' && !baseline.every(b => models.some(m => m.id === b.id))) return false;
 	return models.every((m) => {
 		const fields = src.order;
 		if (!fields.every((f) => typeof m[f] === 'number' && isFinite(m[f]) && m[f] > 0)) return false;
@@ -750,6 +737,134 @@ function parseAnthropicTable(html) {
 		if (Math.abs(model.cacheWrite5m - model.input * 1.25) > 1e-8 ||
 			Math.abs(model.cacheWrite1h - model.input * 2) > 1e-8) return [];
 		models.push(model);
+	}
+	return models;
+}
+
+// The displayed price uses the UTC calendar date; Google specifies dates but
+// no effective timezone. Keep the documented schedule in the dated fallback
+// so a network error on January 1 cannot restore the introductory price.
+function utcPricingDate() { return new Date(Date.now()).toISOString().slice(0, 10); }
+function applyGoogleRateDate(model, date) {
+	const next = model.nextRates;
+	return next && date >= next.effectiveFrom
+		? { ...model, input: next.input, output: next.output, cacheRead: next.cacheRead }
+		: model;
+}
+function googleFallback(date) { return PRICING_BASELINE.google.map(model => applyGoogleRateDate(model, date)); }
+
+const GOOGLE_TEXT_NAME = /^Gemini (?:Carbon|Neon|Helium|Hydrogen|[0-9.]+ (?:Pro|Flash|Flash-Lite)(?: Preview)?)$/;
+const GOOGLE_PRICE = '\\$([0-9]+(?:\\.[0-9]+)?)';
+const GOOGLE_CALENDAR_DATE = '(January|February|March|April|May|June|July|August|September|October|November|December) ([0-9]{1,2}), ([0-9]{4})';
+function googleCalendarDate(month, day, year) {
+	const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+	const stamp = Date.UTC(Number(year), months.indexOf(month), Number(day));
+	const date = new Date(stamp);
+	return date.getUTCDate() === Number(day) && date.getUTCMonth() === months.indexOf(month) && date.getUTCFullYear() === Number(year)
+		? date.toISOString().slice(0, 10) : null;
+}
+
+// Parse only a scalar USD text-token price, or an explicit adjacent-day promo
+// transition. Ignore separately labeled audio, storage and implicit-cache
+// explanations, never a second unlabeled price or a context-length choice.
+function googlePriceCell(cell, field) {
+	const text = cell.trim().replace(/\s+/g, ' ');
+	const promo = text.match(new RegExp('^' + GOOGLE_PRICE + ' through ' + GOOGLE_CALENDAR_DATE + '\\. ' + GOOGLE_PRICE + ' starting ' + GOOGLE_CALENDAR_DATE + '\\.(.*)$'));
+	if (promo) {
+		const end = googleCalendarDate(promo[2], promo[3], promo[4]);
+		const start = googleCalendarDate(promo[6], promo[7], promo[8]);
+		if (!start || !end || Date.parse(start) - Date.parse(end) !== 86400000) return null;
+		// Cache storage charges are per token-hour, not read prices. Accept the
+		// paired storage-price suffix only when its dates align with the rates.
+		const tail = promo[9].trim();
+		if (tail) {
+			if (field !== 'cacheRead') return null;
+			const storage = tail.match(new RegExp('^' + GOOGLE_PRICE + ' / 1,000,000 tokens per hour \\(storage price\\) through ' + GOOGLE_CALENDAR_DATE + '\\. ' + GOOGLE_PRICE + ' / 1,000,000 tokens per hour \\(storage price\\) starting ' + GOOGLE_CALENDAR_DATE + '\\.$'));
+			if (!storage || googleCalendarDate(storage[2], storage[3], storage[4]) !== end || googleCalendarDate(storage[6], storage[7], storage[8]) !== start) return null;
+		}
+		return { old: Number(promo[1]), next: Number(promo[5]), effectiveFrom: start };
+	}
+	const amount = text.match(new RegExp('^' + GOOGLE_PRICE + '(.*)$'));
+	if (!amount) return null;
+	let tail = amount[2].trim();
+	// An explicit text modality may be followed by a distinct audio price.
+	const modality = tail.match(/^\(text \/ image \/ video(?: \/ audio)?\)(.*)$/);
+	if (modality) {
+		tail = modality[1].trim();
+		if (!modality[0].startsWith('(text / image / video / audio)')) {
+			tail = tail.replace(new RegExp('^' + GOOGLE_PRICE + ' \\(audio\\)(?: |$)'), '').trim();
+		}
+	}
+	if (field === 'cacheRead') {
+		tail = tail.replace(new RegExp('^' + GOOGLE_PRICE + ' / 1,000,000 tokens per hour \\(storage price\\)$'), '');
+		if (tail === 'Implicit caching only (explicit caching is not supported).') tail = '';
+	}
+	if (tail) return null;
+	return { old: Number(amount[1]) };
+}
+
+/**
+ * Google redirected its old documentation route to an app shell. Its public
+ * .md document contains model-scoped Standard, Batch, Flex and Priority tables.
+ * Do not infer price from adjacent numbers: use the anchored model and paid
+ * tier header, the labeled rows, and exclude prompt-length-tiered models.
+ */
+function parseGooglePricing(markdown) {
+	const document = markdown.replace(/\r\n/g, '\n');
+	if (!/^# Gemini Developer API pricing$/m.test(document)) return [];
+	const models = [];
+	const seen = new Set();
+	const date = utcPricingDate();
+	for (const card of document.matchAll(/^## ([^\n]+?) \{#(gemini-[a-z0-9.-]+)\}\n([\s\S]*?)(?=^## |(?![\s\S]))/gm)) {
+		const [, name, rawId, detail] = card;
+		if (!GOOGLE_TEXT_NAME.test(name)) continue;
+		// The heading anchor and the linked API-model ID must agree.
+		if (!detail.includes('[`' + rawId + '`](/docs/models/' + rawId + ')')) return [];
+		const id = rawId.replace(/\./g, '-');
+		if (seen.has(id)) return [];
+		seen.add(id);
+		const tables = [...detail.matchAll(/^Standard[ \t]*\n\s*<table>([\s\S]*?)<\/table>/gm)];
+		if (tables.length !== 1) return [];
+		const rows = [...tables[0][1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(row =>
+			[...row[1].matchAll(/<(th|td)>([\s\S]*?)<\/\1>/g)].map(cell => cell[2].trim().replace(/\s+/g, ' ')));
+		if (rows[0]?.join('|') !== 'Feature|Free Tier|Paid Tier, per 1M tokens in USD') return [];
+		const fields = {};
+		for (const row of rows.slice(1)) {
+			const field = /^Input price(?: \(text, image, video\))?$/.test(row[0]) ? 'input'
+				: row[0] === 'Output price (including thinking tokens)' || row[0] === 'Output price' ? 'output'
+				: row[0] === 'Context caching price' ? 'cacheRead' : null;
+			if (!field) continue;
+			if (row.length !== 3 || fields[field] !== undefined) return [];
+			fields[field] = row[2];
+		}
+		if (Object.keys(fields).length !== 3) return [];
+		// A scalar rate cannot correctly represent the >200k tier.
+		if (Object.values(fields).some(value => /prompts [<>]=? [\d,]+k (?:tokens)?/i.test(value))) continue;
+		const rates = Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, googlePriceCell(value, field)]));
+		if (Object.values(rates).some(rate => !rate)) return [];
+		const dates = Object.values(rates).map(rate => rate.effectiveFrom || null);
+		if (new Set(dates).size !== 1) return []; // mixed promo periods
+		const model = { id, model: name };
+		for (const [field, rate] of Object.entries(rates)) model[field] = rate.old;
+		if (dates[0]) {
+			model.nextRates = { effectiveFrom: dates[0] };
+			for (const [field, rate] of Object.entries(rates)) model.nextRates[field] = rate.next;
+		}
+		const selected = applyGoogleRateDate(model, date);
+		const baseline = PRICING_BASELINE.google.find(m => m.id === id);
+		// Validate both published periods, not only the active price: clients
+		// may use the schedule while the old rate is still current.
+		for (const version of [model, model.nextRates].filter(Boolean)) {
+			if (!['input', 'output', 'cacheRead'].every(field => Number.isFinite(version[field]) && version[field] > 0 && (!baseline || (version[field] <= baseline[field] * PRICE_DRIFT_MAX && version[field] >= baseline[field] / PRICE_DRIFT_MAX)))) return [];
+			if (!(version.cacheRead <= version.input && version.input <= version.output)) return [];
+		}
+		// A cached old promo-only document must not undo the separately
+		// verified January 1 transition (or apply the post-promo price early).
+		if (baseline?.nextRates && !model.nextRates) {
+			const wrong = date < baseline.nextRates.effectiveFrom ? baseline.nextRates : baseline;
+			if (['input', 'output', 'cacheRead'].every(field => selected[field] === wrong[field])) return [];
+		}
+		models.push(selected);
 	}
 	return models;
 }

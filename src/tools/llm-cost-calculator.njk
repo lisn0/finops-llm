@@ -152,6 +152,7 @@
 <li><strong>Retries and fallbacks.</strong> Add your measured retry rate on top. A 15% retry rate is a 15% cost increase that no per-token comparison shows.</li>
 <li><strong>Reasoning tokens.</strong> For models that reason before answering, the billed output exceeds the visible response, sometimes by several times. Enter measured output tokens rather than expected answer length.</li>
 <li><strong>Traffic shape.</strong> Cost distributions have long tails — a small share of requests with large contexts often drives most of the bill. A single average request understates that; run the calculator once at your median and once at your p95 to see the spread.</li>
+<li><strong>Google rates.</strong> The December 31, 2026 Standard text snapshot includes the documented Gemini 3.8 and 3.6 Flash price change on January 1, 2027, applied using the UTC calendar date (Google does not specify a timezone). Cache storage and audio prices are separate. <a href="https://aistudio.google.com/docs/pricing#gemini-3.8-flash">Check official Google prices</a>.</li>
 <li><strong>Discounts and batch pricing.</strong> Committed-use terms and batch endpoints change the effective rate substantially for eligible work, and neither is reflected in list prices.</li>
 </ul>
 <h2>What cache hit rate should you enter?</h2>
@@ -380,6 +381,15 @@ exportButton.addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 });
 
+// Google publishes date-level promotional transitions without a timezone.
+// Apply the documented UTC date even when the network is unavailable.
+function applyGoogleRateDate(model) {
+  const next = model?.nextRates;
+  if (!next || !validDate(next.effectiveFrom) || new Date(Date.now()).toISOString().slice(0, 10) < next.effectiveFrom) return model;
+  if (![next.input, next.output, next.cacheRead].every(v => typeof v === 'number' && Number.isFinite(v) && v > 0) || next.cacheRead > next.input || next.input > next.output) return model;
+  return { ...model, input: next.input, output: next.output, cacheRead: next.cacheRead };
+}
+
 function loadPricing(data, source = 'embedded') {
   if (!data || typeof data !== 'object') return false;
   const date = validDate(data.updated);
@@ -404,6 +414,7 @@ function loadPricing(data, source = 'embedded') {
       }
     }
     rows.forEach(m => {
+      if (key === 'google') m = applyGoogleRateDate(m);
       if (!m || typeof m.model !== "string" || !m.model.trim() || !ok(m.input) || !ok(m.output)) return;
       const status = data.providerStatus?.[key]?.source;
       const rateSource = source === 'embedded' ? 'embedded snapshot'
