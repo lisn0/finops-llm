@@ -14,11 +14,11 @@
     "faq": [
       {
         "q": "What is the current OpenAI API pricing?",
-        "a": "Per 1 million tokens at standard rates: GPT-6-Astra costs $10 input and $50 output, GPT-6-Sol $2 input and $10 output, GPT-6-Luna $0.10 input and $0.50 output, and GPT-5.6-Sol $4 input and $20 output. Cached input is billed at a tenth of the input price, and the Batch API is 50% off."
+        "a": "Per 1 million tokens at standard rates: GPT-6-Astra costs $10 input and $50 output, GPT-6-Sol $2 input and $10 output, GPT-6-Luna $0.10 input and $0.50 output, and GPT-5.6-Sol $5 input and $30 output. These are Short rates through 272,000 total input tokens; Long rates apply above that threshold. Cached input rates vary by model; see the table. The Batch API is 50% off where supported."
       },
       {
         "q": "How much does GPT-6 cost?",
-        "a": "GPT-6 comes in three tiers. Astra is $10 per million input tokens and $50 per million output tokens, Sol is $2 and $10, and Luna is $0.10 and $0.50. Above the long-context threshold Astra rises to $20 input and $75 output, and Sol to $4 and $15."
+        "a": "For the original GPT-6 family, Astra is $10 per million input tokens and $50 per million output tokens, Sol is $2 and $10, and Luna is $0.10 and $0.50. Above the long-context threshold Astra rises to $20 input and $75 output, Sol to $4 and $15, and Luna to $0.20 and $0.75. Above 272,000 input tokens, including cached input, Long rates apply to the entire request."
       },
       {
         "q": "What is Claude API pricing?",
@@ -98,7 +98,7 @@
 </div>
 
 <h2 id="pricing">Per-Token Pricing Table</h2>
-<p id="pricing-source-summary" role="status">Published snapshot; live refresh is not yet verified. Rows not returned by the API stay at their original snapshot values. Claude 5.6 fallback prices were checked on December 31, 2026 against the <a href="https://platform.claude.com/docs/en/models/opus-5-6/overview">Opus</a> and <a href="https://platform.claude.com/docs/en/models/sonnet-5-6/overview">Sonnet</a> provider specifications.</p>
+<p id="pricing-source-summary" role="status">Published snapshot; live refresh is not yet verified. Rows not returned by the API stay at their original snapshot values. Claude 5.6 and OpenAI flagship fallback prices were checked on December 31, 2026 against the <a href="https://developers.openai.com/api/docs/pricing">OpenAI pricing table</a> and Claude <a href="https://platform.claude.com/docs/en/models/opus-5-6/overview">Opus</a> and <a href="https://platform.claude.com/docs/en/models/sonnet-5-6/overview">Sonnet</a> provider specifications.</p>
 
 <div class="table-wrap">
 <table id="pricingTable">
@@ -116,46 +116,7 @@
 </thead>
 <tbody>
 <!-- OpenAI -->
-<tr data-model="gpt-6-astra">
-  <td class="provider-cell"><strong>OpenAI</strong></td>
-  <td>GPT-6-Astra</td>
-  <td class="price-cell official" data-val="10.00" data-f="input">$10.00</td>
-  <td class="price-cell official" data-val="50.00" data-f="output">$50.00</td>
-  <td class="price-cell official" data-val="1.00" data-f="cacheRead">$1.00</td>
-  <td class="price-cell official" data-val="12.50" data-f="cacheWrite5m">$12.50</td>
-  <td class="limit-cell official" data-f="context">—</td>
-  <td>50%</td>
-</tr>
-<tr data-model="gpt-6-sol">
-  <td class="provider-cell"><strong>OpenAI</strong></td>
-  <td>GPT-6-Sol</td>
-  <td class="price-cell official" data-val="2.00" data-f="input">$2.00</td>
-  <td class="price-cell official" data-val="10.00" data-f="output">$10.00</td>
-  <td class="price-cell official" data-val="0.20" data-f="cacheRead">$0.20</td>
-  <td class="price-cell official" data-val="2.50" data-f="cacheWrite5m">$2.50</td>
-  <td class="limit-cell official" data-f="context">—</td>
-  <td>50%</td>
-</tr>
-<tr data-model="gpt-6-luna">
-  <td class="provider-cell"><strong>OpenAI</strong></td>
-  <td>GPT-6-Luna</td>
-  <td class="price-cell official" data-val="0.10" data-f="input">$0.10</td>
-  <td class="price-cell official" data-val="0.50" data-f="output">$0.50</td>
-  <td class="price-cell official" data-val="0.01" data-f="cacheRead">$0.01</td>
-  <td class="price-cell official" data-val="0.125" data-f="cacheWrite5m">$0.125</td>
-  <td class="limit-cell official" data-f="context">—</td>
-  <td>50%</td>
-</tr>
-<tr data-model="gpt-5-6-sol">
-  <td class="provider-cell"><strong>OpenAI</strong></td>
-  <td>GPT-5.6-Sol</td>
-  <td class="price-cell official" data-val="4.00" data-f="input">$4.00</td>
-  <td class="price-cell official" data-val="20.00" data-f="output">$20.00</td>
-  <td class="price-cell official" data-val="0.40" data-f="cacheRead">$0.40</td>
-  <td class="price-cell official" data-val="5.00" data-f="cacheWrite5m">$5.00</td>
-  <td class="limit-cell official" data-val="1050000" data-f="context">1.05M</td>
-  <td>50%</td>
-</tr>
+{% include "openai-pricing-rows.njk" %}
 <!-- Anthropic -->
 {% for model in pricing.anthropic %}
 {% if model.id == 'opus-5-6' or model.id == 'sonnet-5-6' %}
@@ -427,7 +388,7 @@
 </div>
 
 <div class="footnotes">
-  <p><sup>*</sup> Claude Sonnet 5 is $2/$10 per 1M tokens permanently — the increase to $3/$15 that had been scheduled for 1 September 2026 was cancelled. Cache-write figures are the 5-minute TTL; the 1-hour TTL costs 2&times; the base input rate. Claude Opus 4.8, 4.7 and 4.6 share Claude Opus 5 pricing. Claude 4.7 and newer use a tokenizer that produces roughly 30% more tokens for the same text, so compare cost per task, not cost per token.</p>
+  <p><sup>*</sup> Claude Sonnet 5 is $2/$10 per 1M tokens permanently — the increase to $3/$15 that had been scheduled for 1 September 2026 was cancelled. For Claude, cache-write figures are the 5-minute TTL; the 1-hour TTL costs 2&times; the base input rate. Claude Opus 4.8, 4.7 and 4.6 share Claude Opus 5 pricing. Claude 4.7 and newer use a tokenizer that produces roughly 30% more tokens for the same text, so compare cost per task, not cost per token.</p>
   <p>Values not explicitly provided by providers are shown in <span class="est">gray</span>.</p>
   <p>Meta Llama prices reflect hosted API pricing (Fireworks, Together, etc.), not self-hosted cost. Self-hosting economics are covered in our <a href="/research/open-source-vs-closed-cost">Open-Source vs Closed-Source Cost Comparison</a>.</p>
   <p>Context windows are maximum supported; actual availability may vary by tier.</p>

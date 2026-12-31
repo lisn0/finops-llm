@@ -159,7 +159,7 @@
 <h2>Using this to make a routing decision</h2>
 <p>Cost alone cannot pick a model. Set the quality floor first — the eval your task has to pass — then compare cost only among the models that clear it. A model that halves the cost and fails one request in twenty has not saved anything once the retry, the latency, and the support ticket are counted. Run the comparison, pick the two or three candidates that are plausible, and A/B them on real traffic before changing the routing rule.</p>
 <h2>Methodology</h2>
-  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude Opus 5.6 and Sonnet 5.6 fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate discounts cache-read tokens but does not include cache-write premiums, long-context rates, retries or volume discounts.</p>
+  <p>Prices are standard-tier list prices from the same pricing dataset as the <a href="/research/llm-api-pricing-tracker">LLM API pricing tracker</a>, last updated <span data-live-updated>{{ pricing.updated }}</span>. The API can refresh individual model rates without advancing the original snapshot date. The dated Claude 5.6 and OpenAI flagship fallback rows were separately checked on December 31, 2026. Verify provider rates before budgeting. This estimate discounts cache-read tokens. For OpenAI flagship models it uses Short rates through 272,000 total input tokens, including cached input, and Long rates on every input and output token above that threshold. Missing Long rates are not estimated. It excludes cache-write premiums, other providers’ long-context rates, retries and volume discounts. Verify context and output limits; this is not a request-admission check.</p>
   <p>This calculator is for estimation only. For a precise audit of your actual spend, <a href="/book">book a free audit</a>.</p>
 </div>
 
@@ -358,13 +358,14 @@ function estimateCsv(snapshot) {
     'model', 'provider', 'pricing_snapshot_date', 'pricing_source', 'pricing_age_status',
     'input_tokens_per_request', 'output_tokens_per_request', 'requests_per_day', 'cache_read_pct',
     'input_usd_per_million', 'output_usd_per_million', 'cache_read_usd_per_million',
-    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source', 'row_verified_on'
+    'usd_per_1000_requests', 'daily_usd', 'monthly_usd', 'days_per_month', 'estimate_limits', 'provider_rate_source', 'row_verified_on', 'pricing_tier', 'short_context_input_limit', 'estimate_status'
   ];
   const rows = snapshot.results.map(r => [
     r.name, r.provider, snapshot.pricingDate || 'unknown', snapshot.pricingSource, snapshot.pricingAgeStatus,
     snapshot.inputTokens, snapshot.outputTokens, snapshot.requestsPerDay, snapshot.cacheHitRate,
-    r.inputPrice, r.outputPrice, r.cacheReadPrice, r.costPer1K, r.dailyCost, r.monthlyCost, 30,
-    'USD list-price estimate; excludes cache-write premiums, long-context rates, retries, volume discounts and batch pricing. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown'
+    r.unavailableReason ? '' : r.inputPrice, r.unavailableReason ? '' : r.outputPrice, r.unavailableReason ? '' : r.cacheReadPrice,
+    r.unavailableReason ? '' : r.costPer1K, r.unavailableReason ? '' : r.dailyCost, r.unavailableReason ? '' : r.monthlyCost, 30,
+    'USD list-price estimate; excludes cache-write premiums, non-OpenAI long-context rates, retries, volume discounts and batch pricing. Verify provider rates before budgeting.', r.rateSource, r.verifiedOn || 'unknown', r.priceTier, r.shortContextLimit || '', r.unavailableReason || 'estimated'
   ]);
   return [keys, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
@@ -388,7 +389,21 @@ function loadPricing(data, source = 'embedded') {
   const ok = v => typeof v === "number" && isFinite(v) && v >= 0;
   const models = [];
   Object.keys(PROVIDER_NAMES).forEach(key => {
-    (Array.isArray(data[key]) ? data[key] : []).forEach(m => {
+    const rows = Array.isArray(data[key]) ? data[key] : [];
+    // A cached legacy API response can share the September snapshot date but
+    // lack the verified tier rates. Do not downgrade an already valid block.
+    if (source === 'live' && key === 'openai') {
+      const known = MODELS.filter(m => m.provider === 'OpenAI' && m.longContext);
+      if (known.length && (!rows.length || !rows.every(m => m && m.shortContextLimit === 272000 &&
+        m.longContext && ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
+        m.longContext.cacheRead <= m.longContext.input && m.longContext.input <= m.longContext.output &&
+        m.longContext.input >= m.input && m.longContext.output >= m.output && m.longContext.cacheRead >= m.cacheRead) ||
+        !known.every(model => rows.some(m => m && m.id === model.id)))) {
+        models.push(...MODELS.filter(m => m.provider === 'OpenAI'));
+        return;
+      }
+    }
+    rows.forEach(m => {
       if (!m || typeof m.model !== "string" || !m.model.trim() || !ok(m.input) || !ok(m.output)) return;
       const status = data.providerStatus?.[key]?.source;
       const rateSource = source === 'embedded' ? 'embedded snapshot'
@@ -396,6 +411,7 @@ function loadPricing(data, source = 'embedded') {
           : status === 'provider_table' ? 'provider table' : 'unknown';
       models.push({
         // OpenAI entries carry raw ids ("gpt-6-sol"); render them as "GPT-6 Sol".
+        id: m.id,
         name: String(m.model).replace(/^gpt-([\d.]+)-?(.*)$/, (_, v, rest) =>
           "GPT-" + v + rest.split("-").map(w => w ? " " + w[0].toUpperCase() + w.slice(1) : "").join("")),
         provider: PROVIDER_NAMES[key],
@@ -404,6 +420,16 @@ function loadPricing(data, source = 'embedded') {
         inputPrice: m.input,
         outputPrice: m.output,
         cacheReadPrice: ok(m.cacheRead) ? m.cacheRead : m.input,
+        shortContextLimit: key === 'openai' ? 272000 : null,
+        longContext: key === 'openai' && m.shortContextLimit === 272000 && m.longContext &&
+          ok(m.longContext.input) && ok(m.longContext.output) && ok(m.longContext.cacheRead) &&
+          m.longContext.cacheRead <= m.longContext.input && m.longContext.input <= m.longContext.output &&
+          m.longContext.input >= m.input && m.longContext.output >= m.output &&
+          m.longContext.cacheRead >= (ok(m.cacheRead) ? m.cacheRead : 0)
+          ? { inputPrice: m.longContext.input, outputPrice: m.longContext.output, cacheReadPrice: m.longContext.cacheRead } : null,
+        context: key === 'openai' && ok(m.context) ? m.context : null,
+        maxInputTokens: key === 'openai' && ok(m.maxInputTokens) ? m.maxInputTokens : null,
+        maxOutputTokens: key === 'openai' && ok(m.maxOutputTokens) ? m.maxOutputTokens : null,
       });
     });
   });
@@ -433,6 +459,22 @@ function loadPricing(data, source = 'embedded') {
 function costOf(model, inputTokens, outputTokens, cacheHitRate) {
   const cacheHitTokens = Math.round(inputTokens * (cacheHitRate / 100));
   return ((inputTokens - cacheHitTokens) * model.inputPrice + cacheHitTokens * model.cacheReadPrice + outputTokens * model.outputPrice) / 1000000;
+}
+
+function selectRates(model, inputTokens, outputTokens) {
+  const long = model.shortContextLimit !== null && inputTokens > model.shortContextLimit;
+  const priceTier = model.shortContextLimit === null ? 'standard' : long ? 'long' : 'short';
+  // The tier is based on the full input, not uncached input. The output
+  // count does not contribute to the pricing threshold.
+  if ((model.context && inputTokens + outputTokens > model.context) ||
+      (model.maxInputTokens && inputTokens > model.maxInputTokens) ||
+      (model.maxOutputTokens && outputTokens > model.maxOutputTokens)) {
+    return { ...model, priceTier, unavailableReason: 'Workload exceeds documented model limits' };
+  }
+  if (long && !model.longContext) {
+    return { ...model, priceTier, unavailableReason: 'Long rate unavailable' };
+  }
+  return { ...model, ...(long ? model.longContext : {}), priceTier };
 }
 
 function readWholeNumber(id, min, max = Number.MAX_SAFE_INTEGER) {
@@ -467,7 +509,8 @@ function calculateCosts() {
     return;
   }
   
-  const results = MODELS.map(model => {
+  const allRows = MODELS.map(model => selectRates(model, inputTokens, outputTokens)).map(model => {
+    if (model.unavailableReason) return model;
     const costPerRequest = costOf(model, inputTokens, outputTokens, cacheHitRate);
     const costPer1K = costPerRequest * 1000;
     const dailyCost = costPerRequest * requestsPerDay;
@@ -482,6 +525,8 @@ function calculateCosts() {
     };
   });
   
+  const results = allRows.filter(r => !r.unavailableReason);
+  const unavailable = allRows.filter(r => r.unavailableReason);
   if (results.some(r => ![r.costPerRequest, r.costPer1K, r.dailyCost, r.monthlyCost].every(Number.isFinite))) {
     tbody.innerHTML = '';
     summary._renderTimer = setTimeout(() => { summary.textContent = 'This workload exceeds the calculation range.'; }, 500);
@@ -490,7 +535,13 @@ function calculateCosts() {
 
   // Sort by monthly cost
   results.sort((a, b) => a.monthlyCost - b.monthlyCost);
-  estimate = { results, inputTokens, outputTokens, requestsPerDay, cacheHitRate, pricingDate, pricingSource,
+  const unavailableHtml = unavailable.map(r => `<tr><td><strong>${escapeHtml(r.name)}</strong></td><td>${r.provider}</td><td colspan="4">${escapeHtml(r.unavailableReason)}</td></tr>`).join('');
+  if (!results.length) {
+    tbody.innerHTML = unavailableHtml;
+    summary._renderTimer = setTimeout(() => { summary.textContent = 'No model can be priced for this workload with the available rates.'; }, 500);
+    return;
+  }
+  estimate = { results: [...results, ...unavailable], inputTokens, outputTokens, requestsPerDay, cacheHitRate, pricingDate, pricingSource,
     pricingAgeStatus: pricingNeedsReview() ? (pricingDate ? 'over 30 days old' : 'undated') : 'within 30 days' };
   exportButton.disabled = false;
   
@@ -504,14 +555,14 @@ function calculateCosts() {
     return `
       <tr>
         <td><strong>${escapeHtml(r.name)}</strong>${r.verifiedOn ? '<br><small>Fallback checked ' + escapeHtml(r.verifiedOn) + '</small>' : ''}</td>
-        <td>${r.provider}</td>
+        <td>${r.provider}${r.shortContextLimit ? '<br><small>' + (r.priceTier === 'long' ? 'Long' : 'Short') + ' context rates</small>' : ''}</td>
         <td>$${r.costPer1K.toFixed(2)}</td>
         <td>$${r.dailyCost.toFixed(2)}</td>
         <td class="${isCheapest ? 'cheapest' : isExpensive ? 'expensive' : ''}">$${r.monthlyCost.toFixed(0)}</td>
         <td>${isCheapest || vsCheapest === null ? '—' : `+${vsCheapest}%`}</td>
       </tr>
     `;
-  }).join('');
+  }).join('') + unavailableHtml;
   
   // Render summary
   const best = results[0];
@@ -523,6 +574,7 @@ function calculateCosts() {
   const relativeSpread = cheapest > 0 ? ` (${((worst.monthlyCost / cheapest - 1) * 100).toFixed(0)}% more expensive)` : '';
   summary._renderTimer = setTimeout(() => {
     summary.innerHTML = `
+    ${unavailable.length ? '<strong>' + unavailable.length + ' model(s) not priced for this workload; excluded from rankings.</strong><br>' : ''}
     <strong>Lowest estimated cost:</strong> ${escapeHtml(best.name)} (${best.provider}) at $${best.monthlyCost.toFixed(0)}/month.<br>
     <strong>Highest estimated cost:</strong> ${escapeHtml(worst.name)} (${worst.provider}) at $${worst.monthlyCost.toFixed(0)}/month.<br>
     <strong>Spread:</strong> $${savings.toFixed(0)}/month${relativeSpread}.<br><br>

@@ -10,7 +10,7 @@ const pricing = JSON.parse(readFileSync(new URL('../src/_data/pricing.json', imp
 
 async function render(payload) {
   const elements = Object.fromEntries(['pricingGrid', 'pricingBody', 'lastUpdated'].map(id => [id, { innerHTML: '', textContent: '' }]));
-  runInNewContext(script, {
+  runInNewContext(script.replace('{{ pricing.openai | dump | safe }}', JSON.stringify(pricing.openai)), {
     document: { getElementById: id => elements[id] },
     fetch: async () => ({ ok: !!payload, json: async () => payload }),
   });
@@ -43,4 +43,13 @@ test('malformed provider rows keep the published values', async () => {
   const el = await render({anthropic: [{model: 'Broken', input: 'oops', output: 1}]});
   assert.match(el.pricingBody.innerHTML, /Claude Opus 5\.6/);
   assert.doesNotMatch(el.pricingBody.innerHTML, /Broken/);
+});
+
+test('OpenAI tiered tracker distinguishes short, long, 30m and 12h without accepting a legacy downgrade', async () => {
+  for (const payload of [null, { ...pricing, openai: [{ id: 'gpt-6-luna', model: 'gpt-6-luna', input: 0.1, output: 0.5 }] }]) {
+    const el = await render(payload);
+    const row = el.pricingBody.innerHTML.match(/<tr>[^<]*<td><strong>gpt-6-luna<\/strong>[\s\S]*?<\/tr>/)[0];
+    assert.match(row, /≤272k: \$0.10<br>&gt;272k: \$0.20/);
+    assert.match(row, /≤272k: \$0.125 \/ \$0.25 \(30m \/ 12h\)<br>&gt;272k: \$0.25 \/ \$0.50/);
+  }
 });

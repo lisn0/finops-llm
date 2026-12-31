@@ -435,10 +435,17 @@ const PRICING_BASELINE = {
 		{ id: 'sonnet-4-6', model: 'Claude Sonnet 4.6', input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6, context: 1000000 },
 	],
 	openai: [
-		{ id: 'gpt-6-astra', model: 'gpt-6-astra', input: 10, output: 50, cacheRead: 1, cacheWrite5m: 12.5 },
-		{ id: 'gpt-6-sol', model: 'gpt-6-sol', input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5 },
-		{ id: 'gpt-6-luna', model: 'gpt-6-luna', input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite5m: 0.125 },
-		{ id: 'gpt-5-6-sol', model: 'gpt-5.6-sol', input: 4, output: 20, cacheRead: 0.4, cacheWrite5m: 5, context: 1050000 },
+		{id: "gpt-6-3-astra", model: "gpt-6.3-astra", input: 8.0, output: 40.0, cacheRead: 0.4, cacheWrite30m: 10.0, cacheWrite12h: 20.0, shortContextLimit: 272000, longContext: {input: 16.0, output: 60.0, cacheRead: 0.8, cacheWrite30m: 20.0, cacheWrite12h: 40.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-2-sol", model: "gpt-6.2-sol", input: 2.0, output: 10.0, cacheRead: 0.1, cacheWrite30m: 2.5, cacheWrite12h: 5.0, shortContextLimit: 272000, longContext: {input: 4.0, output: 15.0, cacheRead: 0.2, cacheWrite30m: 5.0, cacheWrite12h: 10.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-1-terra", model: "gpt-6.1-terra", input: 1.0, output: 5.0, cacheRead: 0.05, cacheWrite30m: 1.25, cacheWrite12h: 2.5, shortContextLimit: 272000, longContext: {input: 2.0, output: 7.5, cacheRead: 0.1, cacheWrite30m: 2.5, cacheWrite12h: 5.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-luna", model: "gpt-6-luna", input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite30m: 0.125, cacheWrite12h: 0.25, shortContextLimit: 272000, longContext: {input: 0.2, output: 0.75, cacheRead: 0.02, cacheWrite30m: 0.25, cacheWrite12h: 0.5}, verifiedOn: "2026-12-31", context: 1050000, maxInputTokens: 922000, maxOutputTokens: 128000},
+		{id: "gpt-6-2-astra", model: "gpt-6.2-astra", input: 8.0, output: 40.0, cacheRead: 0.4, cacheWrite30m: 10.0, cacheWrite12h: 20.0, shortContextLimit: 272000, longContext: {input: 16.0, output: 60.0, cacheRead: 0.8, cacheWrite30m: 20.0, cacheWrite12h: 40.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-astra", model: "gpt-6-astra", input: 10.0, output: 50.0, cacheRead: 1.0, cacheWrite30m: 12.5, cacheWrite12h: 25.0, shortContextLimit: 272000, longContext: {input: 20.0, output: 75.0, cacheRead: 2.0, cacheWrite30m: 25.0, cacheWrite12h: 50.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-1-sol", model: "gpt-6.1-sol", input: 2.0, output: 10.0, cacheRead: 0.1, cacheWrite30m: 2.5, cacheWrite12h: 5.0, shortContextLimit: 272000, longContext: {input: 4.0, output: 15.0, cacheRead: 0.2, cacheWrite30m: 5.0, cacheWrite12h: 10.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-6-sol", model: "gpt-6-sol", input: 2.0, output: 10.0, cacheRead: 0.2, cacheWrite30m: 2.5, cacheWrite12h: 5.0, shortContextLimit: 272000, longContext: {input: 4.0, output: 15.0, cacheRead: 0.4, cacheWrite30m: 5.0, cacheWrite12h: 10.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-5-6-sol", model: "gpt-5.6-sol", input: 5.0, output: 30.0, cacheRead: 0.5, cacheWrite30m: 6.25, cacheWrite12h: 12.5, shortContextLimit: 272000, longContext: {input: 10.0, output: 45.0, cacheRead: 1.0, cacheWrite30m: 12.5, cacheWrite12h: 25.0}, verifiedOn: "2026-12-31", context: 1050000},
+		{id: "gpt-5-6-terra", model: "gpt-5.6-terra", input: 2.0, output: 12.0, cacheRead: 0.2, cacheWrite30m: 2.5, cacheWrite12h: 5.0, shortContextLimit: 272000, longContext: {input: 4.0, output: 18.0, cacheRead: 0.4, cacheWrite30m: 5.0, cacheWrite12h: 10.0}, verifiedOn: "2026-12-31"},
+		{id: "gpt-5-6-luna", model: "gpt-5.6-luna", input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite30m: 0.25, cacheWrite12h: 0.5, shortContextLimit: 272000, longContext: {input: 0.4, output: 1.8, cacheRead: 0.04, cacheWrite30m: 0.5, cacheWrite12h: 1.0}, verifiedOn: "2026-12-31"},
 	],
 	// Standard tier; Flash prices are Google's promo rates through 2026-12-31.
 	google: [
@@ -474,8 +481,8 @@ const PRICING_BASELINE = {
 /**
  * How to read each provider's published table. Adding a provider is one entry
  * here plus its models in the baseline — no new parsing code. `order` names the
- * fields the dollar figures appear in, left to right; extra trailing figures on
- * the row (OpenAI repeats every price for long context) are ignored.
+ * numeric fields the provider must supply, including cache rates. Scoped parsers
+ * retain separate long-context rates where the source publishes them.
  */
 const PRICING_SOURCES = [
 	{
@@ -486,13 +493,9 @@ const PRICING_SOURCES = [
 	},
 	{
 		key: 'openai',
-		url: 'https://developers.openai.com/api/docs/pricing',
-		// "gpt-6-sol", "gpt-5.6-cyber"; bare "gpt-5" and "gpt-4o-*" are tool/audio rows.
-		name: /gpt-[0-9]+(?:\.[0-9]+)?-[a-z]+(?![-.0-9a-z])/g,
-		cell: /^\$\s*([0-9]+(?:\.[0-9]+)?)$/,
-		// The page ships every service tier; the Standard table comes first, and
-		// each row is short-context prices then the same four for long context.
-		order: ['input', 'cacheRead', 'cacheWrite5m', 'output'],
+		url: 'https://developers.openai.com/api/docs/pricing.md',
+		order: ['input', 'output', 'cacheRead', 'cacheWrite30m', 'cacheWrite12h'],
+		parseHtml: parseOpenAIStandard,
 	},
 	// The three below don't lay prices out as "name, then a row of dollar cells",
 	// so each gets a `parse(cells)` over the page's text cells. `order` is then
@@ -635,6 +638,21 @@ function validateProvider(models, src) {
 	// Until a deliberate snapshot update accounts for retirement, don't
 	// publish a partial Claude model table missing any verified baseline row.
 	if (src.key === 'anthropic' && !baseline.every(b => models.some(m => m.id === b.id))) return false;
+	if (src.key === 'openai') {
+		if (!baseline.every(b => models.some(m => m.id === b.id))) return false;
+		const fields = src.order;
+		const valid = rates => rates && fields.every(f => typeof rates[f] === 'number' && Number.isFinite(rates[f]) && rates[f] > 0) &&
+			rates.cacheRead <= rates.input && rates.input <= rates.output &&
+			rates.input <= rates.cacheWrite30m && rates.cacheWrite30m <= rates.cacheWrite12h;
+		const near = (row, base) => fields.every(f => row[f] <= base[f] * PRICE_DRIFT_MAX && row[f] >= base[f] / PRICE_DRIFT_MAX);
+		return models.every(m => {
+			if (m.shortContextLimit !== 272000 || !valid(m) || !valid(m.longContext) ||
+				!fields.every(f => m.longContext[f] >= m[f])) return false;
+			const b = baseline.find(row => row.id === m.id);
+			return !b || (near(m, b) && near(m.longContext, b.longContext));
+		});
+	}
+
 	return models.every((m) => {
 		const fields = src.order;
 		if (!fields.every((f) => typeof m[f] === 'number' && isFinite(m[f]) && m[f] > 0)) return false;
@@ -642,6 +660,43 @@ function validateProvider(models, src) {
 		const base = baseline.find((b) => b.id === m.id);
 		return !base || fields.every((f) => m[f] <= base[f] * PRICE_DRIFT_MAX && m[f] >= base[f] / PRICE_DRIFT_MAX);
 	});
+}
+
+/**
+ * OpenAI publishes the authoritative Standard Short/Long table in Markdown.
+ * Keep the two tiers distinct and verify the stated threshold; never fall
+ * through to Fast/Batch, an annotated legacy row, or a single-rate table.
+ * The supported rows are the unannotated GPT flagship text model IDs.
+ */
+function parseOpenAIStandard(document) {
+	if (!/up to 272,000 input tokens, including cached input[.\s]+Above 272,000 input tokens, Long rates apply to all input and output tokens/i.test(document.replace(/\*\*/g, ''))) return [];
+	const heading = /^### Standard pricing data\s*$/gm;
+	const sections = [...document.matchAll(heading)];
+	if (sections.length !== 1) return [];
+	const section = document.slice(sections[0].index + sections[0][0].length).trimStart();
+	const lines = section.split(/\r?\n/);
+	const cells = line => line.trim().slice(1, -1).split('|').map(v => v.trim());
+	const fields = ['input', 'output', 'cacheRead', 'cacheWrite30m', 'cacheWrite12h'];
+	const headings = ['Model', ...['Short', 'Long'].flatMap(tier => ['input', 'output', 'cached input', '30m write', '12h write'].map(f => tier + ' context ' + f))];
+	if (!lines[0]?.startsWith('|') || cells(lines[0]).join('|') !== headings.join('|') ||
+		!lines[1]?.startsWith('|') || cells(lines[1]).length !== headings.length ||
+		!cells(lines[1]).every(v => /^:?-{3,}:?$/.test(v))) return [];
+	const models = [];
+	const seen = new Set();
+	for (const line of lines.slice(2)) {
+		if (!line.startsWith('|')) break;
+		const row = cells(line);
+		// Skip the explicitly annotated non-flagship entries; their names and
+		// tier support need separate review before publication in this feed.
+		if (!/^gpt-(?:6(?:\.\d+)?|5\.6)-[a-z]+$/.test(row[0])) continue;
+		if (row.length !== headings.length || seen.has(row[0])) return [];
+		seen.add(row[0]);
+		const prices = row.slice(1).map(v => /^\$\s*[0-9]+(?:\.[0-9]+)?$/.test(v) ? Number(v.replace('$', '').trim()) : NaN);
+		if (prices.some(v => !Number.isFinite(v))) return [];
+		const rates = offset => Object.fromEntries(fields.map((f, i) => [f, prices[i + offset]]));
+		models.push({ id: row[0].replace(/\./g, '-'), model: row[0], ...rates(0), shortContextLimit: 272000, longContext: rates(5) });
+	}
+	return models;
 }
 
 /**
@@ -717,7 +772,7 @@ function parseProvider(html, src) {
 			.filter((m) => !seen.has(m.id) && seen.add(m.id))
 			.map((m) => {
 				const base = PRICING_BASELINE[src.key].find((b) => b.id === m.id);
-				return m.context || !(base && base.context) ? m : { ...m, context: base.context };
+				return base ? { ...(base.context ? { context: base.context } : {}), ...(base.maxInputTokens ? { maxInputTokens: base.maxInputTokens } : {}), ...(base.maxOutputTokens ? { maxOutputTokens: base.maxOutputTokens } : {}), ...m } : m;
 			});
 	}
 	const seen = new Set();

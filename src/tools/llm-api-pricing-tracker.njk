@@ -119,8 +119,8 @@
 <h2>Context windows are a ceiling, not a target</h2>
 <p>The context column shows the maximum a model accepts. It is not a budget to fill. Cost scales with what you actually send, and retrieval that grows context faster than it improves answers is one of the most common causes of a bill that rises without the product getting better. Measure the p95 context length you send in production; that number, not the ceiling, is what your invoice reflects.</p>
 <h2>How we track prices</h2>
-  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude models with prompt-length pricing are excluded from the automated flat-rate table. Verify rates before budgeting. Cache writes shown are 5-minute entries where available. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
-  <p>Original snapshot date (not a guarantee of price freshness): <span id="lastUpdated">2026-09-22</span>. The two Claude 5.6 fallback rows were checked on 2026-12-31.</p>
+  <p>Our API attempts a provider-table refresh behind a six-hour upstream cache; this is not a guarantee of price freshness. If validation or the upstream request fails we show dated fallback rates. Static rows may be older. Claude models with prompt-length pricing are excluded from the automated flat-rate table. Verify rates before budgeting. Claude cache writes shown are 5-minute rates. OpenAI shows separate 30-minute and 12-hour cache-write rates; Short applies through 272,000 total input tokens, Long applies to the full input and output above it. Other providers may have separate tiers; check their published terms. Context windows are maximum supported; effective context may be lower for reasoning models.</p>
+  <p>Original snapshot date (not a guarantee of price freshness): <span id="lastUpdated">2026-09-22</span>. Claude 5.6 and OpenAI flagship fallback rows were checked on 2026-12-31. See <a href="/tools/llm-cost-calculator">workload calculator</a> for selected OpenAI tiers.</p>
 </div>
 
 <style>
@@ -258,12 +258,7 @@
 <script>
 let UPDATED = "2026-09-22";
 const PROVIDERS = [
-  { name: "OpenAI", color: "#00A67E", models: [
-    { id: "gpt-6-astra", name: "GPT-6-Astra", input: 10.00, output: 50.00, cacheRead: 1.00, cacheWrite: 12.50, context: "—" },
-    { id: "gpt-6-sol", name: "GPT-6-Sol", input: 2.00, output: 10.00, cacheRead: 0.20, cacheWrite: 2.50, context: "—" },
-    { id: "gpt-6-luna", name: "GPT-6-Luna", input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125, context: "—" },
-    { id: "gpt-5-6-sol", name: "GPT-5.6-Sol", input: 4.00, output: 20.00, cacheRead: 0.40, cacheWrite: 5.00, context: "1.05M" },
-  ]},
+  { name: "OpenAI", color: "#00A67E", models: ({{ pricing.openai | dump | safe }}).map(openaiModel) },
   { name: "Anthropic", color: "#D97757", models: [
     { id: "opus-5-6", name: "Claude Opus 5.6", input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, context: "1M", verifiedOn: "2026-12-31" },
     { id: "sonnet-5-6", name: "Claude Sonnet 5.6", input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, context: "1M", verifiedOn: "2026-12-31" },
@@ -295,9 +290,28 @@ const PROVIDERS = [
 ];
 
 // Keep sub-cent prices exact: $0.125, not $0.13.
+function openaiModel(m) {
+  return {
+    id: m.id, name: m.model, input: m.input, output: m.output, cacheRead: m.cacheRead,
+    cacheWrite: m.cacheWrite30m, cacheWrite12h: m.cacheWrite12h, longContext: m.longContext,
+    context: m.context ? +(m.context / 1e6).toFixed(2) + 'M' : '—',
+    verifiedOn: m.verifiedOn,
+  };
+}
 const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[c]);
 const numeric = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const usd = v => '$' + (Math.round(v * 100) === v * 100 ? v.toFixed(2) : v);
+
+function rate(m, field) {
+  if (m.provider !== 'OpenAI') return numeric(m[field]) ? usd(m[field]) : '—';
+  if (!m.longContext) return '—';
+  const short = m[field];
+  const long = m.longContext[field === 'cacheWrite' ? 'cacheWrite30m' : field];
+  if (!numeric(short) || !numeric(long)) return '—';
+  const shortWrite = field === 'cacheWrite' ? ' / ' + usd(m.cacheWrite12h) + ' (30m / 12h)' : '';
+  const longWrite = field === 'cacheWrite' ? ' / ' + usd(m.longContext.cacheWrite12h) + ' (30m / 12h)' : '';
+  return '≤272k: ' + usd(short) + shortWrite + '<br>&gt;272k: ' + usd(long) + longWrite;
+}
 
 function renderPricing() {
   // Render provider cards
@@ -311,7 +325,7 @@ function renderPricing() {
       ${p.models.map(m => `
         <div class="model-row">
           <span class="name">${escapeHtml(m.name)}</span>
-          <span class="price">$${m.input} / $${m.output}</span>
+          <span class="price">${m.longContext ? "≤272k: " : ""}$${m.input} / $${m.output}${m.longContext ? "<br>&gt;272k: $" + m.longContext.input + " / $" + m.longContext.output : ""}</span>
         </div>
       `).join('')}
     </div>
@@ -327,10 +341,10 @@ function renderPricing() {
     <tr>
       <td><strong>${escapeHtml(m.name)}</strong></td>
       <td>${m.provider}</td>
-      <td class="price">${usd(m.input)}</td>
-      <td class="price">${usd(m.output)}</td>
-      <td class="price">${m.cacheRead ? usd(m.cacheRead) : '—'}</td>
-      <td class="price">${m.cacheWrite ? usd(m.cacheWrite) : '—'}</td>
+      <td class="price">${rate(m, "input")}</td>
+      <td class="price">${rate(m, "output")}</td>
+      <td class="price">${rate(m, "cacheRead")}</td>
+      <td class="price">${rate(m, "cacheWrite")}</td>
       <td>${m.context}</td>
       <td class="updated">${escapeHtml(m.rateSource || 'Published snapshot' + (m.verifiedOn ? ' · checked ' + m.verifiedOn : ''))}</td>
     </tr>
@@ -352,10 +366,14 @@ fetch('/api/pricing').then(r => r.ok ? r.json() : null).then(d => {
     if (!Array.isArray(live) || !live.length) return;
     const source = d.providerStatus?.[p.name.toLowerCase()]?.source;
     if (!live.every(m => m && typeof m.model === 'string' && m.model.trim() && numeric(m.input) && numeric(m.output))) return;
+    if (p.name === 'OpenAI' && (!live.every(m => m.shortContextLimit === 272000 &&
+      m.longContext && ['input','output','cacheRead','cacheWrite30m','cacheWrite12h'].every(f => numeric(m[f]) && numeric(m.longContext[f]))) ||
+      !p.models.every(m => live.some(row => row.id === m.id)))) return;
     p.models = live.map(m => ({
       rateSource: source === 'provider_table' ? 'Provider table' : source === 'baseline' ? 'Baseline fallback' + (/^\d{4}-\d{2}-\d{2}$/.test(m.verifiedOn || '') ? ' · checked ' + m.verifiedOn : '') : 'Source unreported',
+      ...(p.name === 'OpenAI' ? openaiModel(m) : {}),
       id: m.id, name: m.model, input: m.input, output: m.output,
-      cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: numeric(m.cacheWrite5m) ? m.cacheWrite5m : null,
+      cacheRead: numeric(m.cacheRead) ? m.cacheRead : null, cacheWrite: p.name === 'OpenAI' ? m.cacheWrite30m : (numeric(m.cacheWrite5m) ? m.cacheWrite5m : null),
       context: !numeric(m.context) || !m.context ? '—' : m.context >= 1e6 ? +(m.context / 1e6).toFixed(2) + 'M' : (m.context / 1000) + 'K',
     }));
     changed = true;

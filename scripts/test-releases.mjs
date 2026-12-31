@@ -105,11 +105,12 @@ for (const provider of providers) {
   assert.equal(allBaseline.providerStatus[provider].reason, 'validation_rejected');
   assert.ok(allBaseline.providerStatus[provider].sourceUrl.startsWith('https://'));
 }
-const rows = [
-  ['gpt-6-sol', '$2', '$0.2', '$2.5', '$10'],
-  ['gpt-6-luna', '$0.1', '$0.01', '$0.125', '$0.5'],
-];
-const validOpenAI = rows.map(row => '<tr>' + row.map(cell => '<td>' + cell + '</td>').join('') + '</tr>').join('');
+const rateFields = ['input', 'output', 'cacheRead', 'cacheWrite30m', 'cacheWrite12h'];
+const pricingHeaders = ['Model', ...['Short', 'Long'].flatMap(t => ['input', 'output', 'cached input', '30m write', '12h write'].map(f => t + ' context ' + f))];
+const validOpenAI = 'For models and service tiers with Long rates, use Short for requests with up to 272,000 input tokens, including cached input. Above 272,000 input tokens, Long rates apply to all input and output tokens in that request.\n\n### Standard pricing data\n\n' +
+  '| ' + pricingHeaders.join(' | ') + ' |\n| ' + pricingHeaders.map(() => '---').join(' | ') + ' |\n' +
+  allBaseline.openai.map(m => '| ' + [m.model, ...rateFields.map(f => '$' + m[f]), ...rateFields.map(f => '$' + m.longContext[f])].join(' | ') + ' |').join('\n');
+
 globalThis.fetch = async (url) => {
   const host = new URL(url).hostname;
   if (host === 'developers.openai.com') return { ok: true, text: async () => validOpenAI };
@@ -121,7 +122,7 @@ const mixed = await (await get('/api/pricing')).json();
 assert.equal(mixed.updated, allBaseline.updated, 'A successful parse does not change the baseline date');
 assert.equal(mixed.providerStatus.openai.source, 'provider_table');
 assert.equal(mixed.providerStatus.openai.reason, undefined);
-assert.equal(mixed.openai.length, 2);
+assert.equal(mixed.openai.length, allBaseline.openai.length);
 assert.equal(mixed.providerStatus.xai.reason, 'upstream_http');
 assert.equal(mixed.providerStatus.deepseek.reason, 'upstream_unreachable');
 assert.equal(mixed.providerStatus.google.reason, 'validation_rejected');
