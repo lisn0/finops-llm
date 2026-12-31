@@ -1,0 +1,56 @@
+---json
+{
+  "permalink": "tools.html",
+  "dateModified": "2026-12-31",
+  "lang": "en",
+  "head": {
+    "title": "Free LLM FinOps Tools: Pricing, Usage and Budgets · FinOps LLM",
+    "description": "Find the right LLM cost tool: API pricing, token estimates, usage CSV analysis, routing break-even, monthly budget planning and audit readiness.",
+    "robots": "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+    "canonical": "https://finopsllm.com/tools",
+    "links": [{"rel":"stylesheet","href":"/assets/finops-tools.css"}],
+    "faq": [
+      {"q":"Which tool should I use for actual LLM spend?","a":"Normalize your itemized usage report using the usage CSV analyzer's schema. It totals supplied spend and reports missing amounts by model and project. The token calculator, routing calculator and budget planner instead estimate scenarios from your assumptions."},
+      {"q":"Can these tools enforce a provider spend cap?","a":"No. The budget planner estimates a workload allocation and identifies whether protected service and fixed charges fit within a cap. Real enforcement needs controls at the provider, gateway or application and reconciliation against billing."}
+    ]
+  },
+  "toolCards": [
+    {"category":"prices","title":"LLM API pricing tracker","url":"/tools/llm-api-pricing-tracker","question":"What are the published model rates?","output":"Compare list prices; use dated fallback notices and check provider terms.","search":"provider model prices tokens cache input output USD rates standard long context"},
+    {"category":"prices","title":"Model release tracker","url":"/tools/llm-release-tracker","question":"Which models have launched or changed?","output":"Check published release and retirement records before changing a model route.","search":"release retire deprecation availability update new models"},
+    {"category":"estimate","title":"LLM token cost calculator","url":"/tools/llm-cost-calculator","question":"How much does one workload cost at its token mix?","output":"Estimate API spend per request, day and month using token assumptions.","search":"API cost token input output cache request daily monthly calculator"},
+    {"category":"estimate","title":"Cost per accepted task routing calculator","url":"/tools/llm-routing-calculator","question":"Is a cheaper primary model worth retrying or escalating?","output":"Compare conditional success, an acceptance floor and cost-per-accepted-task break-even.","search":"model routing quality cheap premium retry fallback escalation acceptance break even cost successful task"},
+    {"category":"usage","title":"LLM usage CSV analyzer","url":"/tools/llm-usage-analyzer","question":"Where is spend attributed, and what if we migrate?","output":"Validate normalized exports, see known spend coverage by model/project and estimate replacement rates locally.","search":"CSV usage actual invoice project allocation migration spend cost no upload cached reads export"},
+    {"category":"budget","title":"Monthly budget and cap planner","url":"/tools/llm-budget-planner","question":"Will forecast workloads fit under a monthly cap?","output":"Combine requests, variable costs, fixed charges and reserve; check protected service floors and export a plan.","search":"budget cap forecast monthly reserve planning workloads fixed costs minimum requests quotas cost envelope"},
+    {"category":"usage","title":"Cost allocation and spend policy templates","url":"/templates","question":"How should we organize usage and policy?","output":"Download the allocation sheet and spend-policy template for your own operations.","search":"templates workload cost allocation spreadsheet spend policy CSV governance chargeback"},
+    {"category":"budget","title":"Audit readiness checklist","url":"/book#audit-readiness","question":"What evidence can an LLM cost audit use?","output":"Check what invoice, usage and ownership records can support and identify missing data before booking.","search":"audit readiness invoice data export evidence tags team workload intake consultation"}
+  ]
+}
+---
+{% extends "shell.njk" %}{% block body %}
+<div class="tools-hub">
+  <p class="tools-kicker">FREE RESOURCES · FINOPS LLM</p>
+  <h1>LLM cost and FinOps tools</h1>
+  <p class="tools-lede">Start with the decision you need to make, not another pricing table. Compare list rates, estimate workloads, reconcile supplied usage, test routing assumptions and plan budgets with minimum service requirements.</p>
+  <p class="tools-note">The usage analyzer, routing calculator and budget planner process inputs locally and export CSVs in the browser. Their estimates are not observed provider performance or spend controls. Pricing and release trackers show published data and their source status.</p>
+  <section aria-labelledby="tools-path"><h2 id="tools-path">A practical path from rate to budget</h2><ol class="tools-flow">
+    <li><a href="/tools/llm-api-pricing-tracker"><strong>01 · Verify rates</strong><span>Check published provider prices and fallback dates.</span></a></li>
+    <li><a href="/tools/llm-usage-analyzer"><strong>02 · Attribute spend</strong><span>Normalize usage and identify missing spend or ownership.</span></a></li>
+    <li><a href="/tools/llm-routing-calculator"><strong>03 · Test routing</strong><span>Model accepted tasks and conditional retry or escalation costs.</span></a></li>
+    <li><a href="/tools/llm-budget-planner"><strong>04 · Forecast a cap</strong><span>Protect service floors and reserve before comparing planned requests.</span></a></li>
+  </ol></section>
+  <section aria-labelledby="tools-directory"><h2 id="tools-directory">Find a tool by the question you need to answer</h2>
+    <div id="toolsControls" class="tools-controls" hidden>
+      <div><label for="toolsSearch">Search tools</label><input id="toolsSearch" type="search" placeholder="Try usage CSV, cache or budget cap" autocomplete="off"></div>
+      <div><label for="toolsCategory">Category</label><select id="toolsCategory"><option value="all">All resources</option><option value="prices">Pricing and releases</option><option value="estimate">Cost and routing estimates</option><option value="usage">Usage and allocation</option><option value="budget">Budget and audit preparation</option></select></div>
+      <button id="toolsReset" type="button" class="tools-secondary" disabled>Clear filters</button>
+    </div>
+    <p id="toolsCount" role="status" aria-live="polite"></p>
+    <p id="toolsEmpty" hidden>No matching resource. Try a broader term or clear the category.</p>
+    <div class="tools-grid">
+      {% for tool in toolCards %}<article class="tools-card" data-tool-card data-category="{{ tool.category }}" data-search="{{ tool.search }}"><p class="tools-question">{{ tool.question }}</p><h3><a href="{{ tool.url }}">{{ tool.title }} →</a></h3><p>{{ tool.output }}</p></article>{% endfor %}
+    </div>
+  </section>
+  <section class="tools-next" aria-labelledby="tools-next-heading"><h2 id="tools-next-heading">Ready to turn estimates into measured savings?</h2><p>Bring itemized usage and, if available, invoices from the same billing period. Use the <a href="/book#audit-readiness">audit-readiness checklist</a> to see what attribution is possible, or keep exploring <a href="/research">FinOps research</a>. A free audit is a separate, optional engagement; the tools do not transmit your inputs.</p><a class="tools-cta" href="/book">See what a free audit includes →</a></section>
+</div>
+<script type="module" src="/assets/finops-tools-hub.mjs"></script>
+{% endblock %}
